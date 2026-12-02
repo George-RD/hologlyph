@@ -10,19 +10,20 @@ Development Commands and the cairn sections below).
 
 ## Architecture & Data Flow
 
-Three containers, 16 nodes, declared in `cairn.blueprint` (acyclic graph):
+Three containers, 18 nodes, declared in `cairn.blueprint` (acyclic graph):
 
 - `hologlyph.runtime` - core, renderer, text-skin, shaders, motion, speech,
-  audio, behavior
+  audio, behavior, flow (`src/flow/`: the glyph swarm the head travels as)
 - `hologlyph.asset` - loader (`src/asset/`, `assets/`), pipeline
   (`tools/asset-pipeline/`, build-time only, never bundled)
 - `hologlyph.adapter` - web component (`src/element/`), framework wrappers
-  (`src/adapters/`)
+  (`src/adapters/`), agent (`src/agent/`: docks the head to page elements and
+  runs screen transitions, `dec.glyph-flow-presence`)
 
 Contract-first: `src/contracts.ts` is the shared type-and-constant spine and the
 ONLY permitted cross-container import surface beyond edges declared in
 `cairn.blueprint`. Every subsystem interface (`Engine`, `MotionEngine`,
-`SpeechEngine`, `AudioEngine`, `VFXEngine`, `RendererHost`, `TextSkinEngine`,
+`SpeechEngine`, `AudioEngine`, `VFXEngine`, `FlowEngine`, `RendererHost`, `TextSkinEngine`,
 `AssetLoader`, `BehaviorMachine`) plus the canonical rig vocabulary
 (`RIG_VISEME_MORPHS`, `RIG_EXPRESSION_MORPHS`, `RIG_BONES`) lives there. Modules
 implement the interfaces and never import each other's concrete types.
@@ -156,10 +157,10 @@ frames pin `jaw_open` to 0 because authored visemes embed their own jaw deltas.
 - `src/core/default-avatar.ts` - resolves the bundled bust GLB; Vite lib mode
   inlines it as a lazy data-URL chunk so the main bundle stays ~20 kB gzip.
 - `cairn.blueprint` / `cairn.config.yaml` - architecture and gate config.
-- `vite.config.ts` (library, four entries, `three` externalised),
+- `vite.config.ts` (library, six entries, `three` externalised),
   `demo/vite.config.ts` (demo app), `vitest.config.ts` (happy-dom).
-- `package.json` - exports `.`, `./react`, `./vue`, `./svelte`; only `dist/` is
-  published.
+- `package.json` - exports `.`, `./react`, `./vue`, `./svelte`, `./speech`,
+  `./agent`; only `dist/` is published.
 
 ## Runtime/Tooling Preferences
 

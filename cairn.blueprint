@@ -66,6 +66,11 @@ System Library "Web-native text-skinned talking-head library" id "hologlyph" {
             path "./test/audio.test.ts"
             contract "meta/contracts/audio.md"
         }
+        Module Flow "Glyph-swarm presence: placement, dissolve gate, flights" id "hologlyph.runtime.flow" {
+            path "./src/flow"
+            path "./test/flow.test.ts"
+            contract "meta/contracts/flow.md"
+        }
         Module Behavior "State machine, scroll/observer integration" id "hologlyph.runtime.behavior" {
             path "./src/behavior"
             path "./test/behavior.test.ts"
@@ -93,6 +98,11 @@ System Library "Web-native text-skinned talking-head library" id "hologlyph" {
             path "./test/element.test.ts"
             contract "meta/contracts/web-component.md"
         }
+        Module Agent "Page-resident agent: DOM anchors, screen transitions" id "hologlyph.adapter.agent" {
+            path "./src/agent"
+            path "./test/agent.test.ts"
+            contract "meta/contracts/agent.md"
+        }
         Module Frameworks "React/Vue/Svelte thin wrappers" id "hologlyph.adapter.frameworks" {
             path "./src/adapters"
             path "./test/adapters.test.ts"
@@ -112,6 +122,8 @@ hologlyph.runtime.core -> hologlyph.runtime.textskin "feeds text skin"
 hologlyph.runtime.core -> hologlyph.runtime.shaders "owns VFX"
 hologlyph.runtime.core -> hologlyph.runtime.audio "owns audio lifecycle"
 hologlyph.runtime.core -> hologlyph.asset.loader "loads avatar assets"
+hologlyph.runtime.core -> hologlyph.runtime.flow "owns flow presence"
+hologlyph.adapter.agent -> hologlyph.runtime.core "wraps engine"
 hologlyph.runtime.renderer -> hologlyph.runtime.textskin "applies text texture"
 hologlyph.runtime.renderer -> hologlyph.runtime.shaders "applies VFX materials"
 hologlyph.runtime.renderer -> hologlyph.asset.loader "loads GLB bust"

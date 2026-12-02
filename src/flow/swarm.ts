@@ -1,0 +1,260 @@
+/**
+ * The glyph swarm: one instanced draw of billboarded letters.
+ *
+ * Every glyph's position is computed in the vertex shader from a single
+ * progress uniform, mirroring `particlePosition` in `path.ts` term for term.
+ * Nothing is simulated and no buffer is rewritten per frame, so a flight costs
+ * one draw call and can be scrubbed to any instant.
+ */
+import {
+  CanvasTexture, Color, DataTexture, InstancedBufferAttribute, InstancedMesh, LinearFilter, Matrix4, PlaneGeometry,
+  Vector2, Vector3, type Texture,
+} from 'three';
+import { SpriteNodeMaterial } from 'three/webgpu';
+import {
+  cos, cross, dot, float, floor, instancedBufferAttribute, instanceIndex, mix, mod,
+  select, sin, smoothstep, texture, uniform, uv, varying, vec2, vec3, vec4,
+} from 'three/tsl';
+import { FLOW_RANK_JITTER, FORMATION_IN, FORMATION_OUT, type FlowShape } from './path';
+
+const ATLAS_GRID = 8;
+const ATLAS_CELL = 48;
+const DEFAULT_GLYPHS = 'HOLOGLYPHhologlyph0123456789{}[]<>/\\|=+-*#@&%$?!:;.,^~_abcdefxyzAEIOUTRNSM';
+
+/** Anything with a 2D context; injectable so tests need no real canvas. */
+export type AtlasCanvasFactory = (size: number) => HTMLCanvasElement | OffscreenCanvas | null;
+
+function defaultCanvas(size: number): HTMLCanvasElement | OffscreenCanvas | null {
+  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(size, size);
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    return canvas;
+  }
+  return null;
+}
+
+/**
+ * White glyphs on transparent, one per cell. Where no 2D context exists the
+ * atlas degrades to a single opaque texel, so the swarm draws as dots.
+ */
+export function createGlyphAtlas(glyphs: string = DEFAULT_GLYPHS, factory: AtlasCanvasFactory = defaultCanvas): Texture {
+  const size = ATLAS_GRID * ATLAS_CELL;
+  type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+  const open = (): { canvas: HTMLCanvasElement | OffscreenCanvas; ctx: Context } | null => {
+    try {
+      const made = factory(size);
+      const context = made?.getContext('2d') as Context | null | undefined;
+      return made && context ? { canvas: made, ctx: context } : null;
+    } catch {
+      return null;
+    }
+  };
+  const opened = open();
+  if (!opened) {
+    const fallback = new DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    fallback.needsUpdate = true;
+    return fallback;
+  }
+  const { canvas, ctx } = opened;
+  const chars = [...(glyphs.replace(/\s+/g, '') || DEFAULT_GLYPHS)];
+  ctx.clearRect(0, 0, size, size);
+  ctx.fillStyle = '#fff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `600 ${Math.round(ATLAS_CELL * 0.78)}px ui-monospace, "SF Mono", Menlo, Consolas, monospace`;
+  for (let i = 0; i < ATLAS_GRID * ATLAS_GRID; i++) {
+    const ch = chars[i % chars.length] ?? '#';
+    ctx.fillText(ch, ((i % ATLAS_GRID) + 0.5) * ATLAS_CELL, (Math.floor(i / ATLAS_GRID) + 0.5) * ATLAS_CELL + 2);
+  }
+  const atlas = new CanvasTexture(canvas as HTMLCanvasElement);
+  atlas.minFilter = LinearFilter;
+  atlas.magFilter = LinearFilter;
+  atlas.generateMipmaps = false;
+  return atlas;
+}
+
+export interface SwarmBody {
+  /** Body centre and half extent in root space. */
+  readonly centre: Vector3;
+  readonly radius: number;
+}
+
+/** The uniforms a flight writes. All are plain values; none allocates per frame. */
+export class GlyphSwarm {
+  readonly mesh: InstancedMesh;
+  readonly count: number;
+
+  readonly progress = uniform(0);
+  readonly window = uniform(0.3);
+  readonly landBase = uniform(0.7);
+  readonly landSlope = uniform(0.3);
+  readonly source = uniform(new Matrix4());
+  readonly destination = uniform(new Matrix4());
+  readonly sourceScale = uniform(1);
+  readonly destinationScale = uniform(1);
+  readonly centre = uniform(new Vector3());
+  readonly radius = uniform(1);
+  readonly axis = uniform(new Vector3(0, 1, 0));
+  readonly c1 = uniform(new Vector3());
+  readonly c2 = uniform(new Vector3());
+  readonly pinch = uniform(0);
+  readonly swirl = uniform(0);
+  readonly turbulence = uniform(0);
+  readonly formation = uniform(0);
+  readonly boxMin = uniform(new Vector2());
+  readonly boxSize = uniform(new Vector2(1, 1));
+  readonly columns = uniform(1);
+  readonly rows = uniform(1);
+  /** Glyph edge length in root space while on the body. */
+  readonly size = uniform(0.01);
+  /** Glyph edge length in world units while parked in a formation. */
+  readonly formationSize = uniform(0.01);
+  readonly swell = uniform(1);
+  readonly ink = uniform(new Color('#dbe9ff'));
+  readonly glow = uniform(new Color('#5cc8ff'));
+
+  private readonly material: SpriteNodeMaterial;
+  private readonly atlas: Texture;
+  private disposed = false;
+
+  /**
+   * @param homes flat XYZ glyph homes in root space
+   * @param seeds flat XYZW uniform randoms, one quad per glyph
+   */
+  constructor(homes: Float32Array, seeds: Float32Array, frame: SwarmBody, atlas: Texture) {
+    this.count = Math.floor(homes.length / 3);
+    this.atlas = atlas;
+    this.centre.value.copy(frame.centre);
+    this.radius.value = frame.radius;
+
+    // Explicit InstancedBufferAttributes: the typed-array-with-stride form goes
+    // through an interleaved buffer that three r178's WebGL2 backend does not
+    // advance per instance, which collapses the whole swarm onto one glyph.
+    const home = instancedBufferAttribute(new InstancedBufferAttribute(homes, 3));
+    const seed = instancedBufferAttribute(new InstancedBufferAttribute(seeds, 4));
+
+    // --- timing: rank, launch, land, particle-local progress -----------------
+    const along = dot(home.sub(this.centre), this.axis);
+    const rank = along.div(this.radius.max(1e-6)).mul(0.5).add(0.5).clamp(0, 1)
+      .mul(1 - FLOW_RANK_JITTER).add(seed.x.mul(FLOW_RANK_JITTER));
+    const launch = this.window.mul(rank);
+    const land = this.landBase.add(this.landSlope.mul(rank));
+    const u = this.progress.sub(launch).div(land.sub(launch).max(1e-6)).clamp(0, 1).toVar();
+    // smootherstep
+    const e = u.mul(u).mul(u).mul(u.mul(u.mul(6).sub(15)).add(10)).toVar();
+    const env = sin(e.mul(Math.PI)).toVar();
+
+    // --- spine ---------------------------------------------------------------
+    const p0 = this.source.mul(vec4(this.centre, 1)).xyz;
+    const p3 = this.destination.mul(vec4(this.centre, 1)).xyz;
+    const v = float(1).sub(e);
+    const spine = p0.mul(v.mul(v).mul(v))
+      .add(this.c1.mul(v.mul(v).mul(e).mul(3)))
+      .add(this.c2.mul(v.mul(e).mul(e).mul(3)))
+      .add(p3.mul(e.mul(e).mul(e)));
+    const rawTangent = this.c1.sub(p0).mul(v.mul(v).mul(3))
+      .add(this.c2.sub(this.c1).mul(v.mul(e).mul(6)))
+      .add(p3.sub(this.c2).mul(e.mul(e).mul(3)));
+    const tangentLength = rawTangent.length();
+    const tangent = select(tangentLength.greaterThan(1e-6), rawTangent.div(tangentLength.max(1e-6)), vec3(1, 0, 0));
+
+    // --- the body, carried along the spine -------------------------------------
+    const sourceOffset = this.source.mul(vec4(home, 1)).xyz.sub(p0);
+    const destinationOffset = this.destination.mul(vec4(home, 1)).xyz.sub(p3);
+    const blended = mix(sourceOffset, destinationOffset, e);
+    const narrowed = float(1).sub(this.pinch.mul(env.max(0).pow(0.7)));
+    const angle = this.swirl.mul(env).mul(seed.x.add(0.5));
+    const ca = cos(angle);
+    const sa = sin(angle);
+    const twisted = blended.mul(ca)
+      .add(cross(tangent, blended).mul(sa))
+      .add(tangent.mul(dot(tangent, blended)).mul(float(1).sub(ca)));
+    const phase = u.mul(Math.PI * 2);
+    const wander = vec3(
+      sin(seed.y.mul(43).add(phase.mul(1.3))),
+      cos(seed.z.mul(37).add(phase.mul(1.1))),
+      sin(seed.x.mul(29).add(phase.mul(0.9))),
+    );
+    const body = spine.add(twisted.mul(narrowed)).add(wander.mul(this.turbulence.mul(env)));
+
+    // --- the formation -------------------------------------------------------
+    const hold = this.formation
+      .mul(smoothstep(FORMATION_IN[0], FORMATION_IN[1], u))
+      .mul(float(1).sub(smoothstep(FORMATION_OUT[0], FORMATION_OUT[1], u)))
+      .toVar();
+    const index = float(instanceIndex);
+    const column = mod(index, this.columns);
+    const row = mod(floor(index.div(this.columns)), this.rows);
+    const cell = vec3(
+      this.boxMin.x.add(column.add(0.5).div(this.columns).mul(this.boxSize.x)),
+      this.boxMin.y.add(this.boxSize.y).sub(row.add(0.5).div(this.rows).mul(this.boxSize.y)),
+      0,
+    );
+    const position = mix(body, cell, hold);
+
+    // --- size, tilt, colour --------------------------------------------------
+    const flying = u.greaterThan(0.0005).and(u.lessThan(0.9995));
+    const bodySize = this.size.mul(mix(this.sourceScale, this.destinationScale, e)).mul(mix(float(1), this.swell, env));
+    const edge = select(flying, mix(bodySize, this.formationSize, hold), float(0));
+
+    const material = new SpriteNodeMaterial();
+    material.transparent = true;
+    material.depthWrite = false;
+    material.depthTest = true;
+    material.positionNode = position;
+    material.scaleNode = vec2(edge, edge);
+    // A glyph tumbles in flight and is upright on the head and in a formation.
+    material.rotationNode = env.mul(float(1).sub(hold)).mul(seed.z.sub(0.5)).mul(2.4);
+
+    const glyph = floor(seed.w.mul(ATLAS_GRID * ATLAS_GRID));
+    const atlasUv = vec2(mod(glyph, ATLAS_GRID), floor(glyph.div(ATLAS_GRID))).add(uv()).div(ATLAS_GRID);
+    const sample = texture(atlas, atlasUv);
+    const vEnv = varying(env);
+    const vShade = varying(seed.y.mul(0.55).add(0.45));
+    const vAlive = varying(select(flying, float(1), float(0)));
+    // On the body a glyph is the skin's pale ink; in the air it takes the glow
+    // colour and thins out, so a dense stream reads as letters, not as a slab.
+    material.colorNode = mix(this.ink, this.glow, vEnv.mul(0.7)).mul(vShade.mul(0.8).add(0.3));
+    material.opacityNode = sample.a.mul(vAlive).mul(vShade.mul(0.5).add(0.5)).mul(float(1).sub(vEnv.mul(0.3)));
+
+    this.material = material;
+    this.mesh = new InstancedMesh(new PlaneGeometry(1, 1), material, this.count);
+    this.mesh.name = 'hologlyph_flow_swarm';
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 3;
+    this.mesh.visible = false;
+  }
+
+  /** Write one flight's shape. Poses and progress are written by the engine. */
+  applyShape(shape: FlowShape): void {
+    this.window.value = shape.timing.window;
+    this.landBase.value = shape.timing.landBase;
+    this.landSlope.value = shape.timing.landSlope;
+    this.axis.value.set(shape.axis[0], shape.axis[1], shape.axis[2]);
+    this.c1.value.set(shape.c1[0], shape.c1[1], shape.c1[2]);
+    this.c2.value.set(shape.c2[0], shape.c2[1], shape.c2[2]);
+    this.pinch.value = shape.pinch;
+    this.swirl.value = shape.swirl;
+    this.turbulence.value = shape.turbulence;
+    this.formation.value = shape.formation;
+    this.boxMin.value.set(shape.box.minX, shape.box.minY);
+    this.boxSize.value.set(shape.box.maxX - shape.box.minX, shape.box.maxY - shape.box.minY);
+    this.columns.value = shape.columns;
+    this.rows.value = shape.rows;
+    this.swell.value = shape.swell;
+    const cellWidth = (shape.box.maxX - shape.box.minX) / Math.max(1, shape.columns);
+    const cellHeight = (shape.box.maxY - shape.box.minY) / Math.max(1, shape.rows);
+    this.formationSize.value = Math.min(cellWidth * 1.25, cellHeight) * 0.98;
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.mesh.removeFromParent();
+    this.mesh.geometry.dispose();
+    this.material.dispose();
+    this.atlas.dispose();
+  }
+}

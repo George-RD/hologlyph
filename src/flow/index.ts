@@ -1,0 +1,422 @@
+/**
+ * Flow engine: the head as a presence that can be placed and can travel.
+ *
+ * Docked, the rig is drawn as it always was. To move, the mesh dissolves
+ * behind a front, its glyphs take to the air as a swarm, the rig is carried
+ * to the destination while nothing of it is visible, and the swarm weaves it
+ * back together there (dec.glyph-flow-presence). The flight is a pure
+ * function of one progress value, so it can be held, retargeted and scrubbed.
+ */
+import { Box3, Euler, Matrix4, Quaternion, Vector3, type BufferAttribute, type InterleavedBufferAttribute } from 'three';
+import type { FlowBox, FlowEngine, FlowOptions, FlowPose, FlowStage, FlowStyle } from '../contracts';
+import { DissolveGate } from './dissolve';
+import {
+  FLOW_HANDOVER, flowShape, gateCoefficients, type FlowShape, type Vec3,
+} from './path';
+import { createFlowRng, sampleSurface, type TriangleSource } from './sample';
+import { createGlyphAtlas, GlyphSwarm, type AtlasCanvasFactory } from './swarm';
+
+export * from './path';
+export { createFlowRng, sampleSurface } from './sample';
+export type { TriangleSource } from './sample';
+
+export interface FlowEngineOptions {
+  /** Glyphs in the swarm. More reads denser; each is one instanced quad. */
+  readonly count?: number;
+  /** Characters the swarm is drawn from. */
+  readonly glyphs?: string;
+  readonly seed?: number;
+  readonly canvasFactory?: AtlasCanvasFactory;
+}
+
+const DEFAULT_COUNT = 9000;
+const DEFAULT_DURATION: Record<FlowStyle, number> = {
+  stream: 1.7,
+  pour: 2.0,
+  leap: 1.6,
+  curtain: 2.2,
+  marquee: 2.0,
+};
+const HOME: FlowPose = Object.freeze({ x: 0, y: 0, scale: 1 });
+
+interface Flight {
+  readonly from: FlowPose;
+  to: FlowPose;
+  readonly style: FlowStyle;
+  readonly duration: number;
+  readonly box: FlowBox | undefined;
+  hold: boolean;
+  t: number;
+  shape: FlowShape | null;
+  readonly resolve: () => void;
+  holdWaiters: Array<() => void>;
+}
+
+function sanePose(pose: FlowPose): FlowPose {
+  const ok = (v: number, fallback: number): number => (Number.isFinite(v) ? v : fallback);
+  return { x: ok(pose.x, 0), y: ok(pose.y, 0), scale: Math.max(1e-4, ok(pose.scale, 1)) };
+}
+
+export function createFlowEngine(options: FlowEngineOptions = {}): FlowEngine {
+  return new FlowEngineImpl(options);
+}
+
+class FlowEngineImpl implements FlowEngine {
+  private readonly options: FlowEngineOptions;
+  private readonly gate = new DissolveGate();
+  private stage: FlowStage | null = null;
+  private swarm: GlyphSwarm | null = null;
+  private box: Box3 | null = null;
+  private readonly centre = new Vector3();
+  private radius = 1;
+
+  private current: FlowPose = HOME;
+  private flight: Flight | null = null;
+  private _engaged = false;
+  private paused = false;
+  private reduced = false;
+  private disposed = false;
+  private ink = '#dbe9ff';
+
+  private readonly scratchMatrix = new Matrix4();
+  private readonly scratchPosition = new Vector3();
+  private readonly scratchQuaternion = new Quaternion();
+  private readonly scratchEuler = new Euler(0, 0, 0, 'YXZ');
+  private readonly scratchScale = new Vector3();
+  private readonly scratchPivot = new Vector3();
+  private readonly scratchTurned = new Vector3();
+
+  constructor(options: FlowEngineOptions) {
+    this.options = options;
+  }
+
+  // --- binding ---------------------------------------------------------------
+
+  bind(stage: FlowStage | null): void {
+    if (this.disposed) return;
+    this.gate.detach();
+    this.swarm?.dispose();
+    this.swarm = null;
+    this.box = null;
+    this.stage = stage;
+    if (!stage) return;
+
+    // Measure and sample with the rig at the origin, so every number is in
+    // root space whatever pose a previous avatar was left in.
+    const { root } = stage;
+    const savedPosition = root.position.clone();
+    const savedQuaternion = root.quaternion.clone();
+    const savedScale = root.scale.clone();
+    root.position.set(0, 0, 0);
+    root.quaternion.identity();
+    root.scale.set(1, 1, 1);
+    root.updateMatrixWorld(true);
+
+    const sources: TriangleSource[] = [];
+    const box = new Box3();
+    const point = new Vector3();
+    for (const mesh of stage.bodies) {
+      const attribute = mesh.geometry?.attributes.position as BufferAttribute | InterleavedBufferAttribute | undefined;
+      if (!attribute) continue;
+      // Read through the accessor: a quantised, interleaved attribute's raw
+      // buffer is neither flat XYZ nor in model units.
+      const positions = new Float32Array(attribute.count * 3);
+      for (let i = 0; i < attribute.count; i++) {
+        point.fromBufferAttribute(attribute, i).applyMatrix4(mesh.matrixWorld);
+        positions[i * 3] = point.x;
+        positions[i * 3 + 1] = point.y;
+        positions[i * 3 + 2] = point.z;
+        box.expandByPoint(point);
+      }
+      sources.push({ positions, indices: mesh.geometry.index?.array ?? null });
+    }
+    root.position.copy(savedPosition);
+    root.quaternion.copy(savedQuaternion);
+    root.scale.copy(savedScale);
+    root.updateMatrixWorld(true);
+
+    if (box.isEmpty()) return;
+    this.box = box;
+    box.getCenter(this.centre);
+    this.radius = Math.max(1e-4, box.getSize(point).length() * 0.5);
+
+    const rng = createFlowRng(this.options.seed ?? 0x9e3779b9);
+    const count = Math.max(0, Math.floor(this.options.count ?? DEFAULT_COUNT));
+    const homes = sampleSurface(sources, count, rng);
+    if (homes.length > 0) {
+      const seeds = new Float32Array((homes.length / 3) * 4);
+      for (let i = 0; i < seeds.length; i++) seeds[i] = rng();
+      const swarm = new GlyphSwarm(
+        homes, seeds, { centre: this.centre, radius: this.radius },
+        createGlyphAtlas(this.options.glyphs, this.options.canvasFactory),
+      );
+      // One glyph per sample of surface: edge length from the mean area each owns.
+      const size = box.getSize(point);
+      const surface = 2 * (size.x * size.y + size.y * size.z + size.z * size.x) * 0.55;
+      swarm.size.value = Math.sqrt(surface / Math.max(1, swarm.count)) * 1.3;
+      swarm.ink.value.set(this.ink);
+      stage.scene.add(swarm.mesh);
+      this.swarm = swarm;
+    }
+
+    this.gate.centre.value.copy(this.centre);
+    this.gate.radius.value = this.radius;
+    this.gate.attach(root);
+    if (this.flight) this.reshape(this.flight);
+  }
+
+  // --- state -----------------------------------------------------------------
+
+  get pose(): FlowPose {
+    return this.flight ? this.flight.to : this.current;
+  }
+
+  get bounds(): FlowEngine['bounds'] {
+    const box = this.box;
+    return box
+      ? { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z] }
+      : null;
+  }
+
+  get engaged(): boolean {
+    return this._engaged;
+  }
+
+  get active(): boolean {
+    return this.flight !== null;
+  }
+
+  get progress(): number {
+    return this.flight?.t ?? 0;
+  }
+
+  get holding(): boolean {
+    const flight = this.flight;
+    return flight?.hold === true && flight.t >= FLOW_HANDOVER;
+  }
+
+  // --- control ---------------------------------------------------------------
+
+  place(pose: FlowPose): void {
+    if (this.disposed) return;
+    this._engaged = true;
+    this.finish(sanePose(pose));
+  }
+
+  flowTo(pose: FlowPose, options: FlowOptions = {}): Promise<void> {
+    if (this.disposed) return Promise.resolve();
+    this._engaged = true;
+    const to = sanePose(pose);
+    // A flight already under way lands at once; the new one leaves from there.
+    if (this.flight) this.finish(this.flight.to);
+    const style = options.style ?? 'stream';
+    const duration = options.duration ?? DEFAULT_DURATION[style];
+    if (this.reduced || !this.swarm || !(duration > 0)) {
+      // Reduced motion (or nothing to fly): arrive without the journey. A
+      // requested hold is still honoured so the caller's swap stays in order.
+      this.current = to;
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve) => {
+      const flight: Flight = {
+        from: this.current,
+        to,
+        style,
+        duration,
+        box: options.box,
+        hold: options.hold === true,
+        t: 0,
+        shape: null,
+        resolve,
+        holdWaiters: [],
+      };
+      this.flight = flight;
+      this.reshape(flight);
+    });
+  }
+
+  retarget(pose: FlowPose): void {
+    const flight = this.flight;
+    if (!flight) {
+      if (this._engaged) this.current = sanePose(pose);
+      return;
+    }
+    flight.to = sanePose(pose);
+    this.reshape(flight);
+  }
+
+  reachHold(): Promise<void> {
+    const flight = this.flight;
+    if (!flight?.hold || flight.t >= FLOW_HANDOVER) return Promise.resolve();
+    return new Promise<void>((resolve) => flight.holdWaiters.push(resolve));
+  }
+
+  release(): void {
+    if (this.flight) this.flight.hold = false;
+  }
+
+  setPaused(paused: boolean): void {
+    this.paused = paused;
+  }
+
+  seek(progress: number): void {
+    const flight = this.flight;
+    if (!flight) return;
+    flight.t = Math.min(1, Math.max(0, Number.isFinite(progress) ? progress : 0));
+  }
+
+  setInk(color: string): void {
+    this.ink = color;
+    this.swarm?.ink.value.set(color);
+  }
+
+  setReducedMotion(reduced: boolean): void {
+    this.reduced = reduced;
+    if (reduced && this.flight) this.finish(this.flight.to);
+  }
+
+  // --- frame -----------------------------------------------------------------
+
+  update(dt: number, rootOffsetY: number): void {
+    if (this.disposed || !this._engaged) return;
+    const stage = this.stage;
+    const flight = this.flight;
+
+    if (flight && !this.paused && dt > 0) {
+      const next = flight.t + dt / flight.duration;
+      if (flight.hold && flight.t <= FLOW_HANDOVER && next >= FLOW_HANDOVER) {
+        flight.t = FLOW_HANDOVER;
+      } else if (!(flight.hold && flight.t >= FLOW_HANDOVER)) {
+        flight.t = next;
+      }
+    }
+    if (flight && flight.t >= FLOW_HANDOVER && flight.holdWaiters.length > 0) {
+      const waiters = flight.holdWaiters;
+      flight.holdWaiters = [];
+      for (const wake of waiters) wake();
+    }
+    if (flight && flight.t >= 1 && !this.paused) {
+      this.finish(flight.to);
+    }
+
+    if (!stage) return;
+    const live = this.flight;
+    const atSource = live !== null && live.t < FLOW_HANDOVER;
+    const rigPose = live ? (atSource ? live.from : live.to) : this.current;
+
+    // The rig.
+    this.poseMatrix(rigPose, rootOffsetY, stage, this.scratchMatrix);
+    this.scratchMatrix.decompose(this.scratchPosition, this.scratchQuaternion, this.scratchScale);
+    stage.root.position.copy(this.scratchPosition);
+    stage.root.quaternion.copy(this.scratchQuaternion);
+    stage.root.scale.copy(this.scratchScale);
+    this.gate.inverse.value.copy(this.scratchMatrix).invert();
+
+    const swarm = this.swarm;
+    if (!live?.shape || !swarm) {
+      this.gate.a.value = 0;
+      this.gate.b.value = 1;
+      this.gate.setRigidHidden(false);
+      if (swarm) swarm.mesh.visible = false;
+      return;
+    }
+
+    const [a, b] = gateCoefficients(live.t, live.shape.timing, atSource ? 'source' : 'destination');
+    this.gate.a.value = a;
+    this.gate.b.value = b;
+    this.gate.axis.value.set(live.shape.axis[0], live.shape.axis[1], live.shape.axis[2]);
+    this.gate.setRigidHidden(true);
+
+    swarm.mesh.visible = true;
+    swarm.progress.value = live.t;
+    this.poseMatrix(live.from, rootOffsetY, stage, swarm.source.value);
+    this.poseMatrix(live.to, rootOffsetY, stage, swarm.destination.value);
+    swarm.sourceScale.value = live.from.scale;
+    swarm.destinationScale.value = live.to.scale;
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    if (this.flight) this.finish(this.flight.to);
+    this.disposed = true;
+    this.gate.detach();
+    this.swarm?.dispose();
+    this.swarm = null;
+    this.stage = null;
+  }
+
+  // --- internals -------------------------------------------------------------
+
+  /** End any flight at `pose`, waking everything that was waiting on it. */
+  private finish(pose: FlowPose): void {
+    const flight = this.flight;
+    this.flight = null;
+    this.current = pose;
+    if (!flight) return;
+    for (const wake of flight.holdWaiters) wake();
+    flight.holdWaiters = [];
+    flight.resolve();
+  }
+
+  /** The visible rectangle of the world z=0 plane. */
+  private viewport(stage: FlowStage): FlowBox {
+    const camera = stage.camera;
+    const distance = Math.max(1e-3, Math.abs(camera.position.z));
+    const halfH = Math.tan((camera.fov * Math.PI) / 360) * distance;
+    const halfW = halfH * camera.aspect;
+    return {
+      minX: camera.position.x - halfW,
+      maxX: camera.position.x + halfW,
+      minY: camera.position.y - halfH,
+      maxY: camera.position.y + halfH,
+    };
+  }
+
+  private bodyCentre(pose: FlowPose): Vec3 {
+    return [
+      pose.x + this.centre.x * pose.scale,
+      pose.y + this.centre.y * pose.scale,
+      this.centre.z * pose.scale,
+    ];
+  }
+
+  private reshape(flight: Flight): void {
+    const stage = this.stage;
+    const swarm = this.swarm;
+    if (!stage || !swarm) return;
+    flight.shape = flowShape({
+      style: flight.style,
+      from: this.bodyCentre(flight.from),
+      to: this.bodyCentre(flight.to),
+      viewport: this.viewport(stage),
+      count: swarm.count,
+      ...(flight.box ? { box: flight.box } : {}),
+    });
+    swarm.applyShape(flight.shape);
+  }
+
+  /**
+   * Root matrix for a pose. The rig turns to face the camera from wherever it
+   * sits, so a head docked in a corner looks out of the screen rather than
+   * past the viewer's shoulder.
+   */
+  private poseMatrix(pose: FlowPose, rootOffsetY: number, stage: FlowStage, out: Matrix4): Matrix4 {
+    const camera = stage.camera;
+    const cy = pose.y + this.centre.y * pose.scale;
+    const depth = Math.max(1e-3, camera.position.z);
+    const yaw = Math.atan2(camera.position.x - pose.x, depth);
+    const pitch = -Math.atan2(camera.position.y - cy, depth);
+    this.scratchEuler.set(pitch, yaw, 0, 'YXZ');
+    this.scratchQuaternion.setFromEuler(this.scratchEuler);
+    // Turn about the body centre, not the base, so facing never shifts the head.
+    const pivot = this.scratchPivot.copy(this.centre).multiplyScalar(pose.scale);
+    const turned = this.scratchTurned.copy(pivot).applyQuaternion(this.scratchQuaternion);
+    this.scratchPosition.set(
+      pose.x + pivot.x - turned.x,
+      pose.y + rootOffsetY * pose.scale + pivot.y - turned.y,
+      pivot.z - turned.z,
+    );
+    this.scratchScale.set(pose.scale, pose.scale, pose.scale);
+    return out.compose(this.scratchPosition, this.scratchQuaternion, this.scratchScale);
+  }
+}

@@ -28,6 +28,10 @@
     "./speech": {
       "types": "./dist/speech/index.d.ts",
       "default": "./dist/speech.js"
+    },
+    "./agent": {
+      "types": "./dist/agent/index.d.ts",
+      "default": "./dist/agent.js"
     }
   },
   "files": [

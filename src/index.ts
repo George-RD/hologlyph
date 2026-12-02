@@ -17,3 +17,7 @@ export type { LiquidControls } from './shaders/liquid-material.js';
 export type { LiquidBounds } from './shaders/liquid-dynamics.js';
 export { insetLiquidBounds } from './shaders/liquid-footprint.js';
 export type { LiquidFootprint } from './shaders/liquid-footprint.js';
+
+/** The page-resident agent (dec.glyph-flow-presence); also at `hologlyph/agent`. */
+export { createAgent } from './agent/index.js';
+export type { Agent, AgentOptions, AgentTarget, AgentFlowOptions, AgentTransitionOptions, DockOptions } from './agent/index.js';

@@ -1,5 +1,40 @@
 # Next unit of work
 
+Updated 2026-12-02, seventh pass. **The head travels now, as its own glyphs.**
+
+The owner restated the goal as "a text skinned agent, that can flow between
+things, transition creatively between different screens (in future
+applications)" and lifted prior decisions as constraints. The answer is
+`dec.glyph-flow-presence`, built in `meta/changes/2026-12-02-glyph-flow-presence`.
+
+**Start here: `demo/agent.html`** (`bun run dev`, then `/hologlyph/agent.html`).
+A mock application with four screens. The head sits somewhere different on
+each. Use the rail to change screens (`curtain` and `marquee` alternate), click
+an inbox row or a notes button to watch it travel within a screen (`stream`,
+`pour`, `leap` alternate). `demo/flow-lab.html` is the bare review page.
+
+To review a flight frame by frame, pause the clock and scrub it:
+`__agentDemo.agent.engine.flow.setPaused(true)`, start a move, then
+`flow.seek(t)` for any `t` in 0..1. Every frame is a pure function of `t`.
+
+What is not done, and is the next unit of work:
+
+1. **Owner look.** Nothing here has been seen by the owner.
+2. **Real hardware.** All review was software-rendered WebGL2. Frame rate with
+   a full-viewport canvas at device pixel ratio 2, and the WebGPU backend, are
+   unmeasured.
+3. **`cairn hook all`** was not run: the CLI was not installed in the session
+   that built this. The blueprint and decision were edited by hand.
+4. **Ink on light pages.** The swarm's colour is a fixed pale ink;
+   `engine.flow.setInk()` exists but nothing drives it from `skin.backdrop`.
+5. **Speech while travelling** is cancelled by the demo rather than carried.
+6. Ideas the maths already allows and nobody has tried: formations shaped by
+   an element's rectangle (`FlowOptions.box`) so the glyphs fill a card,
+   waypoints, and glyphs that spell real words while parked.
+
+The liquid body, pool, fluid, stage and compositor are untouched and still
+gated off. Everything below this line is the sixth pass, kept for the reasoning.
+
 Updated 2026-07-28, sixth pass. **There is one page now.**
 
 The owner approved the melt direction, having already seen the floating

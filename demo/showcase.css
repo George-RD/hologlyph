@@ -734,3 +734,18 @@ body.settings-open .settings-panel {
     opacity: 1;
   }
 }
+
+/* Link to the flow demo, beside the wordmark. */
+.agent-link {
+  margin: 0 auto 0 8px;
+  padding: 8px 12px;
+  color: var(--fg);
+  font-size: 0.74rem;
+  text-decoration: none;
+  background: rgba(8, 13, 24, 0.58);
+  border: 1px solid rgba(154, 178, 222, 0.12);
+  border-radius: 12px;
+  pointer-events: auto;
+}
+
+.agent-link:hover { border-color: rgba(154, 178, 222, 0.4); }

@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#06080e" />
+    <title>hologlyph agent</title>
+    <link rel="stylesheet" href="./agent.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <nav class="rail" aria-label="Screens">
+        <a class="mark" href="./" aria-label="Back to the head playground">h</a>
+        <button type="button" data-go="home" aria-current="page"><span class="dot"></span>Home</button>
+        <button type="button" data-go="inbox"><span class="dot"></span>Inbox</button>
+        <button type="button" data-go="notes"><span class="dot"></span>Notes</button>
+        <button type="button" data-go="focus"><span class="dot"></span>Focus</button>
+        <div class="rail-foot">
+          <label for="screenStyle">Screen change</label>
+          <select id="screenStyle">
+            <option value="auto">alternate</option>
+            <option value="curtain">curtain</option>
+            <option value="marquee">marquee</option>
+          </select>
+          <label for="moveStyle">Move</label>
+          <select id="moveStyle">
+            <option value="auto">alternate</option>
+            <option value="stream">stream</option>
+            <option value="pour">pour</option>
+            <option value="leap">leap</option>
+          </select>
+        </div>
+      </nav>
+
+      <main class="screens">
+        <section class="screen home" data-screen="home" aria-labelledby="homeTitle">
+          <div class="hero-slot" data-agent-slot="home"></div>
+          <div class="hero-copy">
+            <p class="eyebrow">Tuesday, 09:12</p>
+            <h1 id="homeTitle">Good morning. Three things want you today.</h1>
+            <p class="says" data-says="home"></p>
+            <div class="cards">
+              <button type="button" class="card" data-go="inbox">
+                <span class="card-kicker">Inbox</span>
+                <strong>Two replies are waiting</strong>
+                <span>Imogen asked about the launch date again.</span>
+              </button>
+              <button type="button" class="card" data-go="notes">
+                <span class="card-kicker">Notes</span>
+                <strong>Finish the field report</strong>
+                <span>Section three still reads like a first draft.</span>
+              </button>
+              <button type="button" class="card" data-go="focus">
+                <span class="card-kicker">Focus</span>
+                <strong>Forty minutes, no pings</strong>
+                <span>I will hold everything until you surface.</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section class="screen inbox" data-screen="inbox" aria-labelledby="inboxTitle" hidden>
+          <header class="bar">
+            <div>
+              <p class="eyebrow">Inbox</p>
+              <h2 id="inboxTitle">Four conversations</h2>
+            </div>
+            <div class="chip">
+              <div class="chip-slot" data-agent-slot="inbox"></div>
+              <p class="says" data-says="inbox"></p>
+            </div>
+          </header>
+          <ul class="threads">
+            <li><button type="button" class="thread" data-thread="0">
+              <span class="thread-slot" data-thread-slot></span>
+              <span class="thread-body">
+                <strong>Imogen Hartley</strong>
+                <span>Is the launch still the fourteenth? Print needs a date by Friday.</span>
+                <span class="draft" data-draft>Still the fourteenth. I will confirm with print today and copy you in.</span>
+              </span>
+              <time>08:51</time>
+            </button></li>
+            <li><button type="button" class="thread" data-thread="1">
+              <span class="thread-slot" data-thread-slot></span>
+              <span class="thread-body">
+                <strong>Tomasz Wren</strong>
+                <span>The survey numbers came back odd for the northern sites. Worth a call?</span>
+                <span class="draft" data-draft>Yes. I can do two this afternoon; send me the sheet and I will look first.</span>
+              </span>
+              <time>08:20</time>
+            </button></li>
+            <li><button type="button" class="thread" data-thread="2">
+              <span class="thread-slot" data-thread-slot></span>
+              <span class="thread-body">
+                <strong>Studio list</strong>
+                <span>Reminder that the kiln is booked all of Thursday for the glaze tests.</span>
+                <span class="draft" data-draft>No reply needed. I have blocked Thursday on your calendar.</span>
+              </span>
+              <time>Yesterday</time>
+            </button></li>
+            <li><button type="button" class="thread" data-thread="3">
+              <span class="thread-slot" data-thread-slot></span>
+              <span class="thread-body">
+                <strong>Priya Nand</strong>
+                <span>Loved the draft. One thought on the ending, when you have a minute.</span>
+                <span class="draft" data-draft>Thank you. Tell me the thought; I am rewriting that section this week anyway.</span>
+              </span>
+              <time>Monday</time>
+            </button></li>
+          </ul>
+        </section>
+
+        <section class="screen notes" data-screen="notes" aria-labelledby="notesTitle" hidden>
+          <article class="doc">
+            <p class="eyebrow">Notes</p>
+            <h2 id="notesTitle">Field report: the tidal flats</h2>
+            <p>We reached the flats an hour after low water. The channel markers the survey relies on had moved since spring, two of them by more than a boat length, which accounts for most of the disagreement between this year's lines and last.</p>
+            <p data-para="1">The northern sites are a different matter. There the sediment itself has changed character, finer and darker, and the instruments read it as depth where there is none.</p>
+            <p data-para="2">Section three needs the comparison table and a plainer account of what we would do differently. It currently reads as a list of excuses.</p>
+            <p>Next visit is set for the neap tide, with a second sounding line and somebody who knows the old marks.</p>
+          </article>
+          <aside class="companion">
+            <div class="companion-slot" data-agent-slot="notes"></div>
+            <p class="says" data-says="notes"></p>
+            <div class="companion-actions">
+              <button type="button" data-visit="1">Look at paragraph two</button>
+              <button type="button" data-visit="2">Look at paragraph three</button>
+              <button type="button" data-visit="home">Back to the margin</button>
+            </div>
+          </aside>
+          <div class="para-slot" data-para-slot hidden></div>
+        </section>
+
+        <section class="screen focus" data-screen="focus" aria-labelledby="focusTitle" hidden>
+          <div class="timer">
+            <p class="eyebrow">Focus</p>
+            <h2 id="focusTitle">40:00</h2>
+            <p>Everything is held. Nothing will reach you until this ends.</p>
+          </div>
+          <div class="corner">
+            <div class="corner-slot" data-agent-slot="focus"></div>
+            <p class="says" data-says="focus"></p>
+          </div>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="./agent.ts"></script>
+  </body>
+</html>

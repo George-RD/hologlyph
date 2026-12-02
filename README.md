@@ -184,6 +184,39 @@ if (canvas && host) {
 }
 ```
 
+## A resident agent that travels
+
+`hologlyph/agent` turns the head into a resident of your page rather than a
+widget in a box. One click-through canvas covers the viewport; the head sits at
+whatever element you name, follows it through layout and scroll, and travels
+between elements as a swarm of its own glyphs.
+
+```ts
+import { createAgent } from 'hologlyph/agent';
+
+const agent = createAgent();
+await agent.mount();
+
+agent.dock(document.querySelector('#hero-slot')!);          // sit here
+await agent.flowTo(document.querySelector('#row-3')!, {      // travel there
+  style: 'stream',                                           // or 'pour', 'leap'
+});
+
+// Change screens: the glyphs cover the view while you swap what is under them,
+// then the head re-forms wherever the new screen wants it.
+await agent.transition(() => router.push('/inbox'), {
+  to: () => document.querySelector('#assistant-chip'),
+  style: 'curtain',                                          // or 'marquee'
+});
+
+await agent.engine.speak('Two of these need you.');
+```
+
+A slot is any element; it only reserves room. The bust is fitted inside it and
+turned to face the viewer from wherever it is. Reduced motion skips the journey
+and arrives at once. The lower-level surface is `engine.flow` (`place`,
+`flowTo`, `retarget`, `seek`), which works in world units on any canvas.
+
 ## Optional Kokoro HQ voice
 
 Install the optional adapter, then load it only from an explicit user gesture.

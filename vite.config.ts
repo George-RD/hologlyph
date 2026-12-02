@@ -9,6 +9,7 @@ export default defineConfig({
         'adapters/vue': 'src/adapters/vue.ts',
         'adapters/svelte': 'src/adapters/svelte.ts',
         speech: 'src/speech/index.ts',
+        agent: 'src/agent/index.ts',
       },
       formats: ['es'],
     },

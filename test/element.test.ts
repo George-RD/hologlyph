@@ -87,6 +87,10 @@ class FakeEngine implements Engine {
     dispose: () => {},
   } as unknown as Engine['audio'];
 
+  readonly flow = {} as unknown as Engine['flow'];
+  setCameraPose(): void {}
+  readonly cameraPose = { position: [0, 0, 1], target: [0, 0, 0], fov: 35 } as Engine['cameraPose'];
+
   readonly vfx = {
     setEmergence: () => {},
     get emergence() {

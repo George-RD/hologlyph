@@ -992,6 +992,100 @@ export interface VFXEngine extends Disposable {
 }
 
 // ---------------------------------------------------------------------------
+// Flow (dec.glyph-flow-presence): the head travels as a swarm of its glyphs
+// ---------------------------------------------------------------------------
+
+/**
+ * Where the rig sits: its root translation on the world z=0 plane and a
+ * uniform scale. `{ x: 0, y: 0, scale: 1 }` is the shipped, centred head.
+ */
+export interface FlowPose {
+  readonly x: number;
+  readonly y: number;
+  readonly scale: number;
+}
+
+/** A rectangle on the world z=0 plane. */
+export interface FlowBox {
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
+
+/**
+ * How the glyphs travel.
+ *
+ * - `stream`: a twisting ribbon along an S-curve.
+ * - `pour`: drains from the base, runs along the floor and fills back up.
+ * - `leap`: a lifted arc.
+ * - `curtain`: the glyphs tile the whole view mid-flight. Their parked
+ *   positions do not depend on either pose, so the destination can change
+ *   while they hold. This is the screen-transition style.
+ * - `marquee`: as `curtain`, but parked in one band of text across the view.
+ */
+export type FlowStyle = 'stream' | 'pour' | 'leap' | 'curtain' | 'marquee';
+
+export interface FlowOptions {
+  readonly style?: FlowStyle;
+  /** Seconds for the whole flight, excluding any hold. */
+  readonly duration?: number;
+  /** Formation rectangle for `curtain` and `marquee`; defaults to the view. */
+  readonly box?: FlowBox;
+  /**
+   * Stop half way, with the rig fully dissolved, until `release()`. The
+   * caller swaps whatever is underneath and may `retarget()` meanwhile.
+   */
+  readonly hold?: boolean;
+}
+
+/** What the core hands the flow engine once an avatar is in the scene. */
+export interface FlowStage {
+  readonly scene: THREE.Scene;
+  readonly root: THREE.Object3D;
+  readonly camera: THREE.PerspectiveCamera;
+  /** Meshes whose surface the glyphs are sampled from. */
+  readonly bodies: readonly THREE.Mesh[];
+}
+
+export interface FlowEngine extends Disposable {
+  /** Adopt an avatar, or release it with `null`. Owned by the core. */
+  bind(stage: FlowStage | null): void;
+  /** Where the rig is, or is heading once the current flight lands. */
+  readonly pose: FlowPose;
+  /** Body bounds in root space, for fitting a pose to a rectangle. */
+  readonly bounds: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] } | null;
+  /**
+   * False until the first `place()` or `flowTo()`. While false the flow engine
+   * never touches the rig, so a host that ignores it has the shipped head.
+   */
+  readonly engaged: boolean;
+  readonly active: boolean;
+  /** Flight progress in [0,1]; 0 when idle. */
+  readonly progress: number;
+  /** True while a held flight waits at its half-way point. */
+  readonly holding: boolean;
+  /** Move the rig at once, ending any flight. */
+  place(pose: FlowPose): void;
+  /** Fly to a pose. Resolves when the head has re-formed there. */
+  flowTo(pose: FlowPose, options?: FlowOptions): Promise<void>;
+  /** Change the destination of the current flight. Seamless while holding a formation style. */
+  retarget(pose: FlowPose): void;
+  /** Resolves once a held flight reaches its hold point (or at once if none). */
+  reachHold(): Promise<void>;
+  /** Let a held flight continue. */
+  release(): void;
+  /** Freeze the flight clock; `seek` still works. For deterministic captures. */
+  setPaused(paused: boolean): void;
+  seek(progress: number): void;
+  /** Glyph colour, as any CSS colour string three understands. */
+  setInk(color: string): void;
+  setReducedMotion(reduced: boolean): void;
+  /** Advance and write the rig transform. `rootOffsetY` is the emergence offset. */
+  update(dt: number, rootOffsetY: number): void;
+}
+
+// ---------------------------------------------------------------------------
 // Renderer (dec.renderer-posture)
 // ---------------------------------------------------------------------------
 
@@ -1086,6 +1180,22 @@ export interface Engine extends Emitter<EngineEvents>, Disposable {
   readonly speech: SpeechEngine;
   readonly audio: AudioEngine;
   readonly vfx: VFXEngine;
+  /** The glyph-swarm presence: placement, flights and screen transitions. */
+  readonly flow: FlowEngine;
+  /**
+   * Frame the scene. The flow layer needs a known mapping from pixels to the
+   * world z=0 plane, so a host that docks the head to page elements sets the
+   * camera once and derives poses from it. Any field omitted is kept.
+   */
+  setCameraPose(pose: CameraPose): void;
+  readonly cameraPose: Required<CameraPose>;
+}
+
+export interface CameraPose {
+  readonly position?: readonly [number, number, number];
+  readonly target?: readonly [number, number, number];
+  /** Vertical field of view, degrees. */
+  readonly fov?: number;
 }
 
 export function clamp01(v: number): number {

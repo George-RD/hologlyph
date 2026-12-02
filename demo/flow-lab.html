@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flow lab</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #05070d; color: #c9d4e6; font: 14px/1.4 system-ui, sans-serif; }
+  .slot { position: fixed; border: 1px dashed #2a3a55; border-radius: 12px; }
+  #a { left: 6%; top: 12%; width: 34%; height: 70%; }
+  #b { right: 5%; top: 6%; width: 110px; height: 110px; }
+  #c { right: 8%; bottom: 8%; width: 22%; height: 40%; }
+  #bar { position: fixed; left: 12px; bottom: 12px; display: flex; gap: 6px; z-index: 2147483647; }
+  button { background: #101a2c; color: inherit; border: 1px solid #2a3a55; border-radius: 8px; padding: 6px 10px; }
+</style>
+</head>
+<body>
+<div class="slot" id="a"></div><div class="slot" id="b"></div><div class="slot" id="c"></div>
+<div id="bar"></div>
+<script type="module" src="./flow-lab.ts"></script>
+</body>
+</html>

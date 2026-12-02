@@ -8,6 +8,8 @@ import { defineConfig } from 'vite';
 // The site root is the presentation surface: a mobile-first head, speech and
 // expression controls, with the compact live-look drawer hidden by default.
 // The previous full studio remains at studio.html as the deep tuning surface.
+// agent.html is the flow demo: a mock application the head lives in and
+// travels across (dec.glyph-flow-presence).
 // engine.html stays at a stable URL for tools/evals/capture.mjs. The old
 // feature-shading URL remains a redirect stub for existing bookmarks.
 //
@@ -22,6 +24,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         index: fileURLToPath(new URL('index.html', import.meta.url)),
+        agent: fileURLToPath(new URL('agent.html', import.meta.url)),
         studio: fileURLToPath(new URL('studio.html', import.meta.url)),
         engine: fileURLToPath(new URL('engine.html', import.meta.url)),
         labRedirect: fileURLToPath(new URL('feature-shading-lab.html', import.meta.url)),

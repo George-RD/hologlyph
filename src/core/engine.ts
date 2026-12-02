@@ -13,10 +13,12 @@
  * giving core the viseme stream it needs.
  */
 import type * as THREE from 'three';
-import { FrontSide, Matrix4, Mesh, NoBlending, SkinnedMesh, Vector3 } from 'three';
+import { FrontSide, Matrix4, Mesh, NoBlending, Plane, SkinnedMesh, Vector3 } from 'three';
 import { clamp01 } from '../contracts.js';
 import type {
   AssetLoader,
+  CameraPose,
+  FlowEngine,
   AudioEngine,
   BehaviorMachine,
   BehaviorState,
@@ -66,6 +68,7 @@ import {
   type PoolSurface,
 } from '../shaders';
 import { createInteriorGlyphField } from '../shaders/interior-glyph-field.js';
+import { createFlowEngine } from '../flow/index.js';
 import { bindLiquidScene, liquidBodyChanging, liquidBodySpaceChanged } from '../shaders/liquid-material.js';
 import { buildMouthMaterial } from '../shaders/mouth-material.js';
 import { createPoolSurface } from '../shaders/pool-surface.js';
@@ -264,6 +267,10 @@ class EngineImpl implements Engine {
   private readonly eyeTextSkin: TextSkinEngine;
   private readonly sysVfx: VFXEngine;
   private readonly sysAsset: AssetLoader;
+  private readonly sysFlow: FlowEngine = createFlowEngine();
+  /** The clip plane handed to the renderer while the flow layer owns placement. */
+  private readonly flowClipPlane = new Plane();
+  private readonly cameraTarget: [number, number, number] = [0, 0, 0];
   /** Base TTS adapter currently wrapped and handed to the speech engine. */
   private baseAdapter: TTSAdapter;
   /** True only when `baseAdapter` is the engine-owned demo adapter. */
@@ -485,6 +492,37 @@ class EngineImpl implements Engine {
 
   get vfx(): VFXEngine {
     return this.sysVfx;
+  }
+
+  get flow(): FlowEngine {
+    return this.sysFlow;
+  }
+
+  setCameraPose(pose: CameraPose): void {
+    const camera = this.sysRenderer.camera;
+    if (pose.position && pose.position.every(Number.isFinite)) {
+      camera.position.set(pose.position[0], pose.position[1], pose.position[2]);
+    }
+    if (pose.target && pose.target.every(Number.isFinite)) {
+      this.cameraTarget[0] = pose.target[0];
+      this.cameraTarget[1] = pose.target[1];
+      this.cameraTarget[2] = pose.target[2];
+    }
+    if (pose.fov !== undefined && Number.isFinite(pose.fov) && pose.fov > 0 && pose.fov < 180) {
+      camera.fov = pose.fov;
+      camera.updateProjectionMatrix();
+    }
+    camera.lookAt(this.cameraTarget[0], this.cameraTarget[1], this.cameraTarget[2]);
+    camera.updateMatrixWorld();
+  }
+
+  get cameraPose(): Required<CameraPose> {
+    const camera = this.sysRenderer.camera;
+    return {
+      position: [camera.position.x, camera.position.y, camera.position.z],
+      target: [this.cameraTarget[0], this.cameraTarget[1], this.cameraTarget[2]],
+      fov: camera.fov,
+    };
   }
   // --- Lifecycle ------------------------------------------------------------
 
@@ -846,6 +884,7 @@ class EngineImpl implements Engine {
     this.disposed = true;
 
     this.stopLoop();
+    this.sysFlow.bind(null);
     bindLiquidScene(this.sysVfx, null);
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.reducedMotionMql?.removeEventListener?.('change', this.onReducedMotion);
@@ -876,6 +915,7 @@ class EngineImpl implements Engine {
       this.avatar = null;
     }
     this.disposeDisplacedMaterials();
+    this.sysFlow.dispose();
     this.sysVfx.dispose();
     this.sysRenderer.dispose();
     this.sysAudio.dispose();
@@ -975,6 +1015,7 @@ class EngineImpl implements Engine {
   }
 
   private replaceAvatar(candidateAvatar: LoadedAvatar): void {
+    this.sysFlow.bind(null);
     bindLiquidScene(this.sysVfx, null);
     this.disposeOverlayMeshes();
     // The outgoing avatar's three skin passes go with it. A fresh set is built
@@ -1202,6 +1243,14 @@ class EngineImpl implements Engine {
     this.interiorBody = bodyMesh ? resolveInteriorBody(bodyMesh, this.avatar) : null;
 
     bindLiquidScene(this.sysVfx, this.avatar.root);
+    // After every material is wired and the overlays exist, so the dissolve
+    // gate reaches all of them (dec.glyph-flow-presence).
+    this.sysFlow.bind({
+      scene: this.sysRenderer.scene,
+      root: this.avatar.root,
+      camera: this.sysRenderer.camera,
+      bodies: bodyMesh ? [bodyMesh] : [],
+    });
     this.applyGlassLayering();
   }
 
@@ -1478,6 +1527,7 @@ class EngineImpl implements Engine {
     // Thread reduced motion into VFX and the text skin as well as motion
     // (dec.renderer-posture); the text skin pauses its row flow.
     this.sysVfx.setReducedMotion(reduced);
+    this.sysFlow.setReducedMotion(reduced);
     this.sysTextSkin.setReducedMotion(reduced);
     this.eyeTextSkin.setReducedMotion(reduced);
     if (typeof matchMedia !== 'undefined' && !this.observed) {
@@ -1642,8 +1692,24 @@ class EngineImpl implements Engine {
     this.applyGlassLayering();
     this.applyPoolLayer();
     this.applyInteriorGlyphs();
-    this.sysRenderer.setClippingPlane(this.sysVfx.clippingPlane);
     if (this.avatar) this.avatar.root.position.y = this.sysVfx.rootOffsetY;
+    // Flow (dec.glyph-flow-presence). Inert until a host places the head; from
+    // then on it owns the root transform. The waterline is a world plane at
+    // the origin, which would slice a head docked anywhere else and every
+    // glyph that flies below it, so once the body has fully emerged the plane
+    // is retired. While emerging it rides with the pose.
+    this.sysFlow.update(dt, this.sysVfx.rootOffsetY);
+    if (this.sysFlow.engaged) {
+      const pose = this.sysFlow.active ? null : this.sysFlow.pose;
+      const waterline = this.sysVfx.clippingPlane;
+      this.flowClipPlane.normal.copy(waterline.normal);
+      this.flowClipPlane.constant = pose && this.sysVfx.emergence < 0.999
+        ? waterline.constant * pose.scale - pose.y
+        : 1e4;
+      this.sysRenderer.setClippingPlane(this.flowClipPlane);
+    } else {
+      this.sysRenderer.setClippingPlane(this.sysVfx.clippingPlane);
+    }
 
     // Lens. Two layout reads a frame, and only while a host has named a
     // subtree: the sampled window has to follow the canvas wherever the page
@@ -1784,6 +1850,7 @@ class EngineImpl implements Engine {
     this.sysMotion.setReducedMotion(event.matches);
     // Mirror the reduced-motion preference into VFX and the text skin.
     this.sysVfx.setReducedMotion(event.matches);
+    this.sysFlow.setReducedMotion(event.matches);
     this.sysTextSkin.setReducedMotion(event.matches);
     this.eyeTextSkin.setReducedMotion(event.matches);
   };
