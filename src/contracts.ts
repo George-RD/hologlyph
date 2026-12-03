@@ -1038,6 +1038,12 @@ export interface FlowOptions {
   /** What a `word` flight spells while parked. Without it, `word` is a `curtain`. */
   readonly text?: string;
   /**
+   * A point on the world z=0 plane the swarm threads through half way, drawn
+   * tight as it passes: the head squeezes through a gap or past a thing on
+   * its way. Applies to `stream`, `pour` and `leap`.
+   */
+  readonly via?: { readonly x: number; readonly y: number };
+  /**
    * Stop half way, with the rig fully dissolved, until `release()`. The
    * caller swaps whatever is underneath and may `retarget()` meanwhile.
    */

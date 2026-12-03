@@ -212,6 +212,8 @@ export interface FlowShapeInput {
   readonly box?: FlowBox;
   /** Parking places for `word`; see `FlowShape.slots`. */
   readonly slots?: Float32Array;
+  /** A point the spine must pass through half way; see `FlowOptions.via`. */
+  readonly via?: Vec3;
 }
 
 function normalise(v: Vec3, fallback: Vec3): Vec3 {
@@ -255,8 +257,33 @@ export function formationPoint(
   ];
 }
 
+/** How tightly the swarm is drawn as it threads a `via` point. */
+export const VIA_PINCH = 0.94;
+
+/**
+ * Control points for a cubic from `from` to `to` that passes exactly through
+ * `via` at its midpoint. A cubic's midpoint is `(p0 + 3c1 + 3c2 + p3) / 8`, so
+ * the pair's mean is fixed; they are spread along the direct line so the curve
+ * arrives at and leaves the point travelling the way the journey is going.
+ */
+export function controlsThrough(from: Vec3, to: Vec3, via: Vec3): { c1: Vec3; c2: Vec3 } {
+  const mean = (k: 0 | 1 | 2): number => (8 * via[k] - from[k] - to[k]) / 6;
+  const spread = (k: 0 | 1 | 2): number => (to[k] - from[k]) / 6;
+  return {
+    c1: [mean(0) - spread(0), mean(1) - spread(1), mean(2) - spread(2)],
+    c2: [mean(0) + spread(0), mean(1) + spread(1), mean(2) + spread(2)],
+  };
+}
+
 /** Resolve a named style into concrete numbers for one flight. */
 export function flowShape(input: FlowShapeInput): FlowShape {
+  const shape = styleShape(input);
+  const via = input.via;
+  if (!via || shape.formation > 0 || !via.every(Number.isFinite)) return shape;
+  return { ...shape, ...controlsThrough(input.from, input.to, via), pinch: Math.max(shape.pinch, VIA_PINCH) };
+}
+
+function styleShape(input: FlowShapeInput): FlowShape {
   const { from, to, viewport, style } = input;
   const dx = to[0] - from[0];
   const dy = to[1] - from[1];

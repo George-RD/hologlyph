@@ -13,6 +13,8 @@
 - [x] `word` style: glyphs park on the ink of a rasterised string.
 - [x] `transition({ cover })`: confine a transition to one element.
 - [x] Agent picks glyph ink from the page backdrop; light theme reviewed.
+- [x] `via`: thread the swarm through one point on the way.
+- [x] `tools/smoke/flow-sheet.mjs`: ten review scenarios, all landing.
 - [ ] Hardware frame-rate and WebGPU-backend check (not possible in this environment).
 - [ ] `cairn hook all` (CLI not installed in this environment).
 - [ ] Owner look.

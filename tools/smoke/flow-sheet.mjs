@@ -27,6 +27,7 @@ const SCENARIOS = {
   pour: ['#notes', "await d.move(document.querySelector('.doc h2'), 'pour')"],
   leap: ['#home', "await d.move(document.querySelector('.card:nth-child(2)'), 'leap')"],
   rewrite: ['#notes', 'await d.rewrite()'],
+  via: ['#home', "await d.move(document.querySelector('.card:nth-child(3)'), 'stream', undefined, document.querySelector('.eyebrow'))"],
   light: ['?light', "await d.go('notes', 'word')"],
   phone: ['#notes', "await d.go('focus', 'marquee')", { width: 390, height: 800 }],
 };

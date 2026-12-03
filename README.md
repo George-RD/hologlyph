@@ -200,6 +200,7 @@ await agent.mount();
 agent.dock(document.querySelector('#hero-slot')!);          // sit here
 await agent.flowTo(document.querySelector('#row-3')!, {      // travel there
   style: 'stream',                                           // or 'pour', 'leap'
+  via: document.querySelector('#gap'),                       // optional: thread through here
 });
 
 // Change screens: the glyphs cover the view while you swap what is under them,

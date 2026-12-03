@@ -85,10 +85,15 @@ async function go(name: ScreenName, style: ScreenStyle = nextScreenStyle()): Pro
   say(name, LINES[name]);
 }
 
-async function move(target: HTMLElement, style: MoveStyle = nextMoveStyle(), padding?: number): Promise<void> {
+async function move(
+  target: HTMLElement,
+  style: MoveStyle = nextMoveStyle(),
+  padding?: number,
+  via?: HTMLElement,
+): Promise<void> {
   if (agent.busy) return;
   agent.engine.speech.cancel();
-  await agent.flowTo(target, { style, ...(padding !== undefined ? { padding } : {}) });
+  await agent.flowTo(target, { style, ...(padding !== undefined ? { padding } : {}), ...(via ? { via } : {}) });
 }
 
 // --- navigation --------------------------------------------------------------
@@ -125,7 +130,8 @@ async function visit(which: string): Promise<void> {
   if (agent.busy) return;
   for (const para of document.querySelectorAll('.doc p.marked')) para.classList.remove('marked');
   if (which === 'home') {
-    await move(slotOf('notes'));
+    // Home the long way: threaded through the gap under the title.
+    await move(slotOf('notes'), 'stream', undefined, need<HTMLElement>('#notesTitle'));
     say('notes', LINES.notes);
     return;
   }

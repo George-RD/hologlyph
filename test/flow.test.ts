@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   FLOW_HANDOVER, FLOW_MAX_WINDOW, destinationKeeps, flowRank, flowShape, flowTiming,
   formationEnvelope, formationGrid, formationPoint, gateCoefficients, landTime, launchTime,
-  inkCoverage, particlePosition, particleProgress, sampleInk, sourceKeeps, wordBox,
+  VIA_PINCH, bezier, controlsThrough, inkCoverage, particlePosition, particleProgress, sampleInk, sourceKeeps, wordBox,
   type FlowParticle, type Vec3,
 } from '../src/flow/path';
 import { createFlowRng, sampleSurface } from '../src/flow/sample';
@@ -272,5 +272,34 @@ describe('words', () => {
     const plain = flowShape({ style: 'word', from: FROM, to: TO, viewport: VIEW, count: 64 });
     expect(plain.slots).toBeUndefined();
     expect(particlePosition(0.5, particle(3), FROM, TO, plain)).toEqual(formationPoint(3, plain));
+  });
+});
+
+describe('threading a via point', () => {
+  const via: Vec3 = [0.2, 0.9, 0];
+
+  it('passes exactly through the point at the midpoint', () => {
+    const { c1, c2 } = controlsThrough(FROM, TO, via);
+    const mid = bezier(FROM, c1, c2, TO, 0.5);
+    for (let k = 0; k < 3; k++) expect(mid[k]).toBeCloseTo(via[k] ?? 0, 9);
+  });
+
+  it.each(['stream', 'pour', 'leap'] as const)('%s: threads tight and keeps exact endpoints', (style) => {
+    const shape = flowShape({ style, from: FROM, to: TO, viewport: VIEW, count: 100, via });
+    expect(shape.pinch).toBeGreaterThanOrEqual(VIA_PINCH);
+    const p = particle(4);
+    const start = particlePosition(0, p, FROM, TO, shape);
+    const mid = particlePosition(0.5, p, FROM, TO, shape);
+    expect(start[0]).toBeCloseTo(FROM[0] + p.sourceOffset[0], 9);
+    // Drawn tight: far closer to the via point than the glyph sits from its body centre.
+    expect(Math.hypot(mid[0] - via[0], mid[1] - via[1])).toBeLessThan(0.2);
+  });
+
+  it('is ignored by formation styles and by a non-finite point', () => {
+    const plain = flowShape({ style: 'curtain', from: FROM, to: TO, viewport: VIEW, count: 100 });
+    expect(flowShape({ style: 'curtain', from: FROM, to: TO, viewport: VIEW, count: 100, via }).c1).toEqual(plain.c1);
+    const stream = flowShape({ style: 'stream', from: FROM, to: TO, viewport: VIEW, count: 100 });
+    expect(flowShape({ style: 'stream', from: FROM, to: TO, viewport: VIEW, count: 100, via: [Number.NaN, 0, 0] }).c1)
+      .toEqual(stream.c1);
   });
 });

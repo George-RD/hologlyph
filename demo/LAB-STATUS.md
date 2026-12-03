@@ -29,8 +29,8 @@ What is not done, and is the next unit of work:
 3. **`cairn hook all`** was not run: the CLI was not installed in the session
    that built this. The blueprint and decision were edited by hand.
 4. **Speech while travelling** is cancelled by the demo rather than carried.
-5. Ideas nobody has tried yet: waypoints (a flight that threads through
-   several elements), parked glyphs that are themselves the right letters
+5. Ideas nobody has tried yet: more than one via point (one works today:
+   "Back to the margin" in Notes threads under the title), parked glyphs that are themselves the right letters
    (today a word is drawn *with* glyphs, each still a random character), and
    the small-size look: at chip size the skin reads as speckle.
 

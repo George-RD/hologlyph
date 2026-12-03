@@ -64,7 +64,7 @@ python3 -m http.server 8932 --directory .      # repo root (dist consumer fixtur
 - `flow-sheet.mjs`: frame sheets for the flow layer (`dec.glyph-flow-presence`).
   Pauses the flow clock on `demo/agent.html`, starts a move or a screen change,
   seeks through fixed progress values and writes one PNG per step to
-  `out/flow/`. Nine scenarios (every style, the covered rewrite, the light
-  theme, phone width); name some to run a subset. Exits non-zero if a flight
+  `out/flow/`. Ten scenarios (every style, a via point, the covered rewrite,
+  the light theme, phone width); name some to run a subset. Exits non-zero if a flight
   fails to land or the page throws. `PW_CHROMIUM` names a browser binary where
   Playwright's own is not installed.

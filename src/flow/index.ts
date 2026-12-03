@@ -48,6 +48,7 @@ interface Flight {
   readonly duration: number;
   readonly box: FlowBox | undefined;
   /** Parking places and aspect of the word this flight spells, if any. */
+  readonly via: Vec3 | undefined;
   readonly word: { readonly slots: Float32Array; readonly aspect: number; readonly coverage: number } | null;
   hold: boolean;
   t: number;
@@ -230,6 +231,9 @@ class FlowEngineImpl implements FlowEngine {
         style,
         duration,
         box: options.box,
+        via: options.via && Number.isFinite(options.via.x) && Number.isFinite(options.via.y)
+          ? [options.via.x, options.via.y, 0]
+          : undefined,
         word: style === 'word' ? this.spell(options.text) : null,
         hold: options.hold === true,
         t: 0,
@@ -415,6 +419,7 @@ class FlowEngineImpl implements FlowEngine {
       count: swarm.count,
       ...(box ? { box } : {}),
       ...(word ? { slots: word.slots } : {}),
+      ...(flight.via ? { via: flight.via } : {}),
     });
     // Glyphs in a word are sized from the ink each one has to cover.
     const edge = word && box

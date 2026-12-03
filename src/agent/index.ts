@@ -30,6 +30,11 @@ export interface DockOptions {
 export interface AgentFlowOptions extends DockOptions, Pick<FlowOptions, 'style' | 'duration'> {
   /** Glance at the destination before leaving. Default true. */
   readonly anticipate?: boolean;
+  /**
+   * Something to thread through on the way: the swarm passes through the
+   * centre of this target half way, drawn tight as it goes.
+   */
+  readonly via?: AgentTarget;
 }
 
 export interface AgentTransitionOptions extends DockOptions {
@@ -226,9 +231,12 @@ class AgentImpl implements Agent {
       if (options.anticipate !== false) await this.glanceAt(pose);
       this.anchor = target;
       this.anchorPadding = padding;
+      const viaRect = resolveRect(options.via ?? null);
+      const via = viaRect ? this.boxFor(viaRect) : null;
       await this.engine.flow.flowTo(pose, {
         ...(options.style ? { style: options.style } : {}),
         ...(options.duration !== undefined ? { duration: options.duration } : {}),
+        ...(via ? { via: { x: (via.minX + via.maxX) / 2, y: (via.minY + via.maxY) / 2 } } : {}),
       });
     } finally {
       this.flights--;

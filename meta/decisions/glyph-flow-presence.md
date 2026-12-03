@@ -25,7 +25,7 @@ The head is made of text, so the text is what moves.
 
 3. **Exact endpoints.** Every mid-flight term carries an envelope that is zero at both ends, so at launch and landing a glyph is exactly on its body point. The gate and the swarm share one rank function, so a fragment disappears at the instant its glyph launches.
 
-4. **Styles are numbers.** `stream`, `pour`, `leap`, `curtain`, `marquee` and `word` are parameter sets for one shader. New styles are new rows in `flowShape`, not new code paths.
+4. **Styles are numbers.** `stream`, `pour`, `leap`, `curtain`, `marquee` and `word` are parameter sets for one shader. New styles are new rows in `flowShape`, not new code paths. A `via` point is the same trick: the cubic's two control points are solved so its midpoint lands on the point, and the pinch is raised so the swarm threads it as a filament. One via point only; a chain of them needs a piecewise spine.
 
 5. **Formation styles are the screen transition.** In `curtain`, `marquee` and `word` the glyphs park in places that depend on neither pose: a grid, or for `word` the ink of a rasterised string, so the head spells the name of where it is going in letters as tall as the view allows. The parking places are one instanced attribute written once per flight. A flight can hold there indefinitely and its destination can be replaced without a visible jump. `agent.transition(swap)` uses exactly that: fly out, hold, let the application swap the screen under a veil, measure where the new screen wants the head, retarget, land. With `cover: element` the formation and the veil are confined to one element's rectangle, so the same move changes a panel or rewrites a paragraph while the rest of the screen stays put.
 
