@@ -164,6 +164,9 @@ class FakeEngine implements Engine {
     this.textSourceCalls.push(source);
   }
 
+  lipSync(): () => void {
+    return () => undefined;
+  }
   setVoiceAdapter(adapter: TTSAdapter): void {
     this.voiceAdapterCalls.push(adapter);
   }

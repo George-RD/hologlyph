@@ -1,6 +1,20 @@
 # Next unit of work
 
-Updated 2026-12-02, seventh pass. **The head travels now, as its own glyphs.**
+Updated 2026-12-03, eighth pass. **The placed head is glyphs only, and an
+application's AI can drive it.**
+
+The owner watched the seventh pass in motion, liked the transitions, and
+rejected the seam: a mesh dissolving into a swarm showed its mouth interior
+half way. The placed head is now drawn as glyphs alone, pinned to the rig and
+following its visemes, blinks and nods (`dec.glyph-flow-presence`, second
+revision). `createAgentTools` exposes it as tools for a language model;
+`agent.workOn` shows it working on an element; `engine.lipSync` moves the
+mouth to a voice agent's audio. Open: how it looks and runs on real hardware,
+whether the mouth reads well enough at small sizes, and the spectral lip-sync
+against a real voice (tried only with synthesised tones). "Run assistant
+script" in `demo/agent.html` plays the whole thing through tool calls.
+
+The seventh pass follows, kept for the reasoning. **The head travels now, as its own glyphs.**
 
 The owner restated the goal as "a text skinned agent, that can flow between
 things, transition creatively between different screens (in future

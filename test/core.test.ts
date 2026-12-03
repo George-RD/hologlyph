@@ -285,6 +285,9 @@ vi.mock('../src/audio', () => ({
       },
       connectElement() {},
       disconnectElement(_el: Element) {},
+      analyse() {
+        return null;
+      },
       readEnergy() {
         return 0;
       },

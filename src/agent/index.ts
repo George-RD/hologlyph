@@ -8,7 +8,7 @@
  * change: the glyphs tile the view, the application swaps what is underneath,
  * and the head re-forms wherever the new screen wants it.
  */
-import type { Disposable, Engine, EngineOptions, FlowBox, FlowEngine, FlowOptions, FlowPose, FlowStyle } from '../contracts';
+import type { AudioSourceLike, Disposable, Engine, EngineOptions, FlowBox, FlowEngine, FlowOptions, FlowPose, FlowStyle } from '../contracts';
 import { createEngine } from '../core/index.js';
 
 /** A rectangle in CSS pixels, viewport relative, as `getBoundingClientRect` gives. */
@@ -81,6 +81,37 @@ export interface Agent extends Disposable {
    * does to the page is hidden, and the destination is measured afterwards.
    */
   transition(swap: () => void | Promise<void>, options?: AgentTransitionOptions): Promise<void>;
+  /**
+   * Show the head working on something. Its glyphs leave it and cover
+   * `target`, stay there for as long as `work` takes, then return and re-form.
+   * Whatever `work` changes inside the target is revealed as they lift.
+   */
+  workOn(target: AgentTarget, work: () => void | Promise<void>, options?: AgentWorkOptions): Promise<void>;
+  /** Become a word for a moment: the glyphs spell `text`, hold, and re-form the head. */
+  spell(text: string, options?: AgentSpellOptions): Promise<void>;
+  /** Speak a line through the engine's voice, lips in time. */
+  say(text: string): Promise<void>;
+  /**
+   * Move the lips to audio a voice agent is already playing (a WebRTC stream,
+   * a media element, an audio node). Returns a function that stops it.
+   */
+  lipSync(source: AudioSourceLike): () => void;
+}
+
+export interface AgentWorkOptions {
+  /** Where the head re-forms afterwards. Defaults to where it was. */
+  readonly to?: AgentTarget;
+  /** Shortest time the glyphs stay on the target, seconds, so quick work is still seen. Default 0.9. */
+  readonly minimum?: number;
+  /** Hide the target behind the page colour while it changes. Default true. */
+  readonly veil?: boolean;
+}
+
+export interface AgentSpellOptions {
+  /** Seconds the word is held. Default 1.2. */
+  readonly seconds?: number;
+  /** Confine the word to this target's rectangle instead of the whole view. */
+  readonly within?: AgentTarget;
 }
 
 const CAMERA_DISTANCE = 10;
@@ -287,6 +318,41 @@ class AgentImpl implements Agent {
     }
   }
 
+  async workOn(target: AgentTarget, work: () => void | Promise<void>, options: AgentWorkOptions = {}): Promise<void> {
+    const minimum = Math.max(0, options.minimum ?? 0.9);
+    await this.transition(async () => {
+      const shown = new Promise<void>((resolve) => setTimeout(resolve, minimum * 1000));
+      try {
+        await work();
+      } finally {
+        await shown;
+      }
+    }, {
+      cover: target,
+      style: 'curtain',
+      ...(options.to ? { to: options.to } : {}),
+      ...(options.veil === false ? { veil: false as const } : {}),
+    });
+  }
+
+  async spell(text: string, options: AgentSpellOptions = {}): Promise<void> {
+    const seconds = Math.max(0, options.seconds ?? 1.2);
+    await this.transition(() => new Promise<void>((resolve) => setTimeout(resolve, seconds * 1000)), {
+      style: 'word',
+      label: text,
+      veil: false,
+      ...(options.within ? { cover: options.within } : {}),
+    });
+  }
+
+  say(text: string): Promise<void> {
+    return this.engine.speak(text);
+  }
+
+  lipSync(source: AudioSourceLike): () => void {
+    return this.engine.lipSync(source);
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -384,3 +450,8 @@ class AgentImpl implements Agent {
     this.raf = requestAnimationFrame(this.tick);
   };
 }
+
+export { createAgentTools } from './tools';
+export type {
+  AgentFunctionDefinition, AgentScreens, AgentToolDefinition, AgentToolResult, AgentTools, AgentToolsOptions,
+} from './tools';

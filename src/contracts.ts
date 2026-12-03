@@ -160,7 +160,23 @@ export interface AudioEngine extends Disposable {
   disconnectElement(el: HTMLMediaElement): void;
   /** RMS energy [0,1] of the currently connected source. */
   readEnergy(): number;
+  /**
+   * Listen to a sound source without changing how it is heard: a WebRTC
+   * stream, a node in the host's own graph, or a media element. Returns null
+   * where no AudioContext can be had.
+   */
+  analyse(source: AudioSourceLike): AudioTap | null;
   suspend(): void;
+}
+
+/** Anything a voice agent's audio arrives as. */
+export type AudioSourceLike = MediaStream | AudioNode | HTMLMediaElement;
+
+/** A live spectrum of one source. */
+export interface AudioTap extends Disposable {
+  readonly sampleRate: number;
+  /** The current byte frequency data; the same buffer is reused every call. */
+  read(): Uint8Array;
 }
 
 export interface SpeechEngineEvents extends Record<string, unknown> {
@@ -1057,6 +1073,8 @@ export interface FlowStage {
   readonly camera: THREE.PerspectiveCamera;
   /** Meshes whose surface the glyphs are sampled from. */
   readonly bodies: readonly THREE.Mesh[];
+  /** Eyeball meshes; their glyphs are inked as sclera, iris and pupil. */
+  readonly eyes?: readonly THREE.Mesh[];
 }
 
 export interface FlowEngine extends Disposable {
@@ -1098,6 +1116,11 @@ export interface FlowEngine extends Disposable {
   setReducedMotion(reduced: boolean): void;
   /** Advance and write the rig transform. `rootOffsetY` is the emergence offset. */
   update(dt: number, rootOffsetY: number): void;
+  /**
+   * Pin the glyphs to the rig's surface as it is posed right now. Called by
+   * the core each frame after motion has written morphs and bones.
+   */
+  sync(): void;
 }
 
 // ---------------------------------------------------------------------------
@@ -1157,6 +1180,13 @@ export interface Engine extends Emitter<EngineEvents>, Disposable {
   setScrollProgress(progress: number): void;
   setTextSkinSource(source: TextSkinSource): void;
   setVoiceAdapter(adapter: TTSAdapter): void;
+  /**
+   * Move the mouth to audio that something else is playing: a voice agent's
+   * WebRTC stream, a streamed element, a node in the host's audio graph. The
+   * shapes are estimated from the spectrum each frame. Returns a function
+   * that stops it. A second call replaces the first.
+   */
+  lipSync(source: AudioSourceLike): () => void;
   /**
    * Name a subtree for the head to refract, or `null` to stop refracting
    * (dec.liquid-glass-architecture, rung 3). NEVER pass `document.body`: the

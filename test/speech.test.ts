@@ -34,6 +34,7 @@ function makeFakeAudio(overrides: Partial<AudioEngine> = {}): AudioEngine {
     resumeFromGesture: async () => {},
     connectElement: () => {},
     disconnectElement: () => {},
+    analyse: () => null,
     readEnergy: () => 0,
     suspend: () => {},
     dispose: () => {},

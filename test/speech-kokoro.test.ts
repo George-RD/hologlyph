@@ -22,6 +22,7 @@ function makeAudioEngine(overrides: Partial<AudioEngine> = {}): AudioEngine {
     connectElement: () => {},
     disconnectElement: () => {},
     readEnergy: () => 0,
+    analyse: () => null,
     suspend: () => {},
     dispose: () => {},
     ...overrides,

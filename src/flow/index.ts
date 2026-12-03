@@ -1,25 +1,28 @@
 /**
  * Flow engine: the head as a presence that can be placed and can travel.
  *
- * Docked, the rig is drawn as it always was. To move, the mesh dissolves
- * behind a front, its glyphs take to the air as a swarm, the rig is carried
- * to the destination while nothing of it is visible, and the swarm weaves it
- * back together there (dec.glyph-flow-presence). The flight is a pure
- * function of one progress value, so it can be held, retargeted and scrubbed.
+ * Until a host places it, the head is the plain rig. Once placed, the rig is
+ * hidden and the head is drawn as its glyphs alone: letters pinned to the
+ * rig's surface, following its morphs and bones. To move, those same glyphs
+ * take to the air, the rig is carried to the destination unseen, and they
+ * settle back onto it there (dec.glyph-flow-presence, second revision). A
+ * flight is a pure function of one progress value, so it can be held,
+ * retargeted and scrubbed.
  */
-import { Box3, Euler, Matrix4, Quaternion, Vector3, type BufferAttribute, type InterleavedBufferAttribute } from 'three';
+import { Box3, Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import type { FlowBox, FlowEngine, FlowOptions, FlowPose, FlowStage, FlowStyle } from '../contracts';
-import { DissolveGate } from './dissolve';
+import { GlyphBody, type GlyphBodySource } from './body';
 import {
-  FLOW_HANDOVER, flowShape, gateCoefficients, inkCoverage, sampleInk, wordBox,
+  FLOW_HANDOVER, flowShape, inkCoverage, sampleInk, wordBox,
   type FlowShape, type Vec3,
 } from './path';
-import { createFlowRng, sampleSurface, type TriangleSource } from './sample';
+import { Occluder } from './occluder';
+import { createFlowRng } from './sample';
 import { createGlyphAtlas, GlyphSwarm, type AtlasCanvasFactory } from './swarm';
 
 export * from './path';
-export { createFlowRng, sampleSurface } from './sample';
-export type { TriangleSource } from './sample';
+export { createFlowRng, sampleSurface, sampleTriangles } from './sample';
+export type { SurfaceSamples, TriangleSource } from './sample';
 
 export interface FlowEngineOptions {
   /** Glyphs in the swarm. More reads denser; each is one instanced quad. */
@@ -30,7 +33,7 @@ export interface FlowEngineOptions {
   readonly canvasFactory?: AtlasCanvasFactory;
 }
 
-const DEFAULT_COUNT = 9000;
+const DEFAULT_COUNT = 22000;
 const DEFAULT_DURATION: Record<FlowStyle, number> = {
   stream: 1.7,
   pour: 2.0,
@@ -39,6 +42,8 @@ const DEFAULT_DURATION: Record<FlowStyle, number> = {
   marquee: 2.0,
   word: 2.6,
 };
+/** Glyph edge over the spacing between glyphs: above 1 they overlap into a surface. */
+const GLYPH_OVERLAP = 1.3;
 const HOME: FlowPose = Object.freeze({ x: 0, y: 0, scale: 1 });
 
 interface Flight {
@@ -68,7 +73,8 @@ export function createFlowEngine(options: FlowEngineOptions = {}): FlowEngine {
 
 class FlowEngineImpl implements FlowEngine {
   private readonly options: FlowEngineOptions;
-  private readonly gate = new DissolveGate();
+  private body: GlyphBody | null = null;
+  private occluder: Occluder | null = null;
   private stage: FlowStage | null = null;
   private swarm: GlyphSwarm | null = null;
   private box: Box3 | null = null;
@@ -100,15 +106,39 @@ class FlowEngineImpl implements FlowEngine {
 
   bind(stage: FlowStage | null): void {
     if (this.disposed) return;
-    this.gate.detach();
     this.swarm?.dispose();
     this.swarm = null;
+    this.occluder?.dispose();
+    this.occluder = null;
+    this.body = null;
     this.box = null;
+    if (this.stage) this.stage.root.visible = true;
     this.stage = stage;
     if (!stage) return;
 
-    // Measure and sample with the rig at the origin, so every number is in
-    // root space whatever pose a previous avatar was left in.
+    // Measure with the rig at the origin, so every number is in root space
+    // whatever pose a previous avatar was left in.
+    const box = new Box3();
+    const point = new Vector3();
+    this.atOrigin(stage, () => {
+      for (const mesh of stage.bodies) {
+        const attribute = mesh.geometry?.attributes.position;
+        if (!attribute) continue;
+        for (let i = 0; i < attribute.count; i++) {
+          box.expandByPoint(point.fromBufferAttribute(attribute, i).applyMatrix4(mesh.matrixWorld));
+        }
+      }
+    });
+    if (box.isEmpty()) return;
+    this.box = box;
+    box.getCenter(this.centre);
+    this.radius = Math.max(1e-4, box.getSize(point).length() * 0.5);
+    // A head nobody has placed stays the plain rig and pays nothing for glyphs.
+    if (this._engaged) this.materialise();
+  }
+
+  /** Run `measure` with the rig's root at the origin, then put it back. */
+  private atOrigin(stage: FlowStage, measure: () => void): void {
     const { root } = stage;
     const savedPosition = root.position.clone();
     const savedQuaternion = root.quaternion.clone();
@@ -117,58 +147,50 @@ class FlowEngineImpl implements FlowEngine {
     root.quaternion.identity();
     root.scale.set(1, 1, 1);
     root.updateMatrixWorld(true);
-
-    const sources: TriangleSource[] = [];
-    const box = new Box3();
-    const point = new Vector3();
-    for (const mesh of stage.bodies) {
-      const attribute = mesh.geometry?.attributes.position as BufferAttribute | InterleavedBufferAttribute | undefined;
-      if (!attribute) continue;
-      // Read through the accessor: a quantised, interleaved attribute's raw
-      // buffer is neither flat XYZ nor in model units.
-      const positions = new Float32Array(attribute.count * 3);
-      for (let i = 0; i < attribute.count; i++) {
-        point.fromBufferAttribute(attribute, i).applyMatrix4(mesh.matrixWorld);
-        positions[i * 3] = point.x;
-        positions[i * 3 + 1] = point.y;
-        positions[i * 3 + 2] = point.z;
-        box.expandByPoint(point);
-      }
-      sources.push({ positions, indices: mesh.geometry.index?.array ?? null });
+    try {
+      measure();
+    } finally {
+      root.position.copy(savedPosition);
+      root.quaternion.copy(savedQuaternion);
+      root.scale.copy(savedScale);
+      root.updateMatrixWorld(true);
     }
-    root.position.copy(savedPosition);
-    root.quaternion.copy(savedQuaternion);
-    root.scale.copy(savedScale);
-    root.updateMatrixWorld(true);
+  }
 
-    if (box.isEmpty()) return;
-    this.box = box;
-    box.getCenter(this.centre);
-    this.radius = Math.max(1e-4, box.getSize(point).length() * 0.5);
-
+  /** Build the glyphs the head is drawn as. Once per avatar, on first use. */
+  private materialise(): void {
+    const stage = this.stage;
+    const box = this.box;
+    if (!stage || !box || this.swarm) return;
     const rng = createFlowRng(this.options.seed ?? 0x9e3779b9);
     const count = Math.max(0, Math.floor(this.options.count ?? DEFAULT_COUNT));
-    const homes = sampleSurface(sources, count, rng);
-    if (homes.length > 0) {
-      const seeds = new Float32Array((homes.length / 3) * 4);
-      for (let i = 0; i < seeds.length; i++) seeds[i] = rng();
-      const swarm = new GlyphSwarm(
-        homes, seeds, { centre: this.centre, radius: this.radius },
-        createGlyphAtlas(this.options.glyphs, this.options.canvasFactory),
-      );
-      // One glyph per sample of surface: edge length from the mean area each owns.
-      const size = box.getSize(point);
-      const surface = 2 * (size.x * size.y + size.y * size.z + size.z * size.x) * 0.55;
-      swarm.size.value = Math.sqrt(surface / Math.max(1, swarm.count)) * 1.3;
-      swarm.ink.value.set(this.ink);
-      swarm.glow.value.set(this.glow);
-      stage.scene.add(swarm.mesh);
-      this.swarm = swarm;
-    }
+    const sources: GlyphBodySource[] = [
+      ...stage.bodies.map((mesh) => ({ mesh })),
+      ...(stage.eyes ?? []).map((mesh) => ({ mesh, eye: true })),
+    ];
+    let body: GlyphBody | null = null;
+    this.atOrigin(stage, () => {
+      body = new GlyphBody(stage.root, sources, count, rng);
+    });
+    const made = body as GlyphBody | null;
+    if (!made || made.count === 0) return;
+    this.body = made;
 
-    this.gate.centre.value.copy(this.centre);
-    this.gate.radius.value = this.radius;
-    this.gate.attach(root);
+    const seeds = new Float32Array(made.count * 4);
+    for (let i = 0; i < seeds.length; i++) seeds[i] = rng();
+    const swarm = new GlyphSwarm(
+      made.homes, made.normals, seeds, { centre: this.centre, radius: this.radius },
+      createGlyphAtlas(this.options.glyphs, this.options.canvasFactory),
+    );
+    // One glyph per sample of surface: edge length from the mean area each owns.
+    const size = box.getSize(new Vector3());
+    const surface = 2 * (size.x * size.y + size.y * size.z + size.z * size.x) * 0.55;
+    swarm.size.value = Math.sqrt(surface / Math.max(1, swarm.count)) * GLYPH_OVERLAP;
+    swarm.ink.value.set(this.ink);
+    swarm.glow.value.set(this.glow);
+    stage.scene.add(swarm.mesh);
+    this.swarm = swarm;
+    this.occluder = new Occluder(stage.scene, [...stage.bodies, ...(stage.eyes ?? [])]);
     if (this.flight) this.reshape(this.flight);
   }
 
@@ -207,12 +229,14 @@ class FlowEngineImpl implements FlowEngine {
   place(pose: FlowPose): void {
     if (this.disposed) return;
     this._engaged = true;
+    this.materialise();
     this.finish(sanePose(pose));
   }
 
   flowTo(pose: FlowPose, options: FlowOptions = {}): Promise<void> {
     if (this.disposed) return Promise.resolve();
     this._engaged = true;
+    this.materialise();
     const to = sanePose(pose);
     // A flight already under way lands at once; the new one leaves from there.
     if (this.flight) this.finish(this.flight.to);
@@ -323,24 +347,23 @@ class FlowEngineImpl implements FlowEngine {
     stage.root.position.copy(this.scratchPosition);
     stage.root.quaternion.copy(this.scratchQuaternion);
     stage.root.scale.copy(this.scratchScale);
-    this.gate.inverse.value.copy(this.scratchMatrix).invert();
-
+    // Once a host has placed the head it is drawn as its glyphs alone: the rig
+    // still animates, unseen, and the glyphs follow its surface.
     const swarm = this.swarm;
-    if (!live?.shape || !swarm) {
-      this.gate.a.value = 0;
-      this.gate.b.value = 1;
-      this.gate.setRigidHidden(false);
-      if (swarm) swarm.mesh.visible = false;
+    const body = this.body;
+    stage.root.visible = !swarm;
+    if (!swarm || !body) return;
+    swarm.mesh.visible = true;
+    swarm.time.value += Math.max(0, dt);
+    this.occluder?.set(true);
+    if (!live?.shape) {
+      swarm.progress.value = 0;
+      this.poseMatrix(this.current, rootOffsetY, stage, swarm.source.value);
+      swarm.destination.value.copy(swarm.source.value);
+      swarm.sourceScale.value = this.current.scale;
+      swarm.destinationScale.value = this.current.scale;
       return;
     }
-
-    const [a, b] = gateCoefficients(live.t, live.shape.timing, atSource ? 'source' : 'destination');
-    this.gate.a.value = a;
-    this.gate.b.value = b;
-    this.gate.axis.value.set(live.shape.axis[0], live.shape.axis[1], live.shape.axis[2]);
-    this.gate.setRigidHidden(true);
-
-    swarm.mesh.visible = true;
     swarm.progress.value = live.t;
     this.poseMatrix(live.from, rootOffsetY, stage, swarm.source.value);
     this.poseMatrix(live.to, rootOffsetY, stage, swarm.destination.value);
@@ -348,13 +371,22 @@ class FlowEngineImpl implements FlowEngine {
     swarm.destinationScale.value = live.to.scale;
   }
 
+  sync(): void {
+    if (this.disposed || !this._engaged || !this.swarm || !this.body) return;
+    this.body.update();
+    this.swarm.touchHomes();
+  }
+
   dispose(): void {
     if (this.disposed) return;
     if (this.flight) this.finish(this.flight.to);
     this.disposed = true;
-    this.gate.detach();
+    if (this.stage) this.stage.root.visible = true;
     this.swarm?.dispose();
     this.swarm = null;
+    this.occluder?.dispose();
+    this.occluder = null;
+    this.body = null;
     this.stage = null;
   }
 

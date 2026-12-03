@@ -7,12 +7,12 @@
  * one draw call and can be scrubbed to any instant.
  */
 import {
-  CanvasTexture, Color, DataTexture, InstancedBufferAttribute, InstancedMesh, LinearFilter, Matrix4, PlaneGeometry,
+  CanvasTexture, Color, DataTexture, DynamicDrawUsage, InstancedBufferAttribute, InstancedMesh, LinearFilter, Matrix4, PlaneGeometry,
   Vector2, Vector3, type Texture,
 } from 'three';
 import { SpriteNodeMaterial } from 'three/webgpu';
 import {
-  cos, cross, dot, float, floor, instancedBufferAttribute, instanceIndex, mix, mod,
+  cameraPosition, cos, cross, dot, float, floor, instancedBufferAttribute, instanceIndex, mix, mod,
   select, sin, smoothstep, texture, uniform, uv, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import { FLOW_RANK_JITTER, FORMATION_IN, FORMATION_OUT, type FlowShape, type InkMask } from './path';
@@ -114,20 +114,25 @@ export class GlyphSwarm {
   /** Glyph edge length in world units while parked in a formation. */
   readonly formationSize = uniform(0.01);
   readonly swell = uniform(1);
+  /** Seconds, free running: drives the shimmer of glyphs held in a formation. */
+  readonly time = uniform(0);
   readonly ink = uniform(new Color('#dbe9ff'));
   readonly glow = uniform(new Color('#5cc8ff'));
 
   /** Per-glyph parking places for a word. Rewritten once per flight, never per frame. */
   private readonly slots: InstancedBufferAttribute;
+  /** Glyph homes in root space; the body rewrites the array, `touchHomes` uploads it. */
+  private readonly homes: InstancedBufferAttribute;
   private readonly material: SpriteNodeMaterial;
   private readonly atlas: Texture;
   private disposed = false;
 
   /**
-   * @param homes flat XYZ glyph homes in root space
+   * @param homes flat XYZ glyph homes in root space, rewritten by the caller as the face moves
+   * @param normals flat XYZW: rest normal in root space, and tone (see `body.ts`)
    * @param seeds flat XYZW uniform randoms, one quad per glyph
    */
-  constructor(homes: Float32Array, seeds: Float32Array, frame: SwarmBody, atlas: Texture) {
+  constructor(homes: Float32Array, normals: Float32Array, seeds: Float32Array, frame: SwarmBody, atlas: Texture) {
     this.count = Math.floor(homes.length / 3);
     this.atlas = atlas;
     this.centre.value.copy(frame.centre);
@@ -136,7 +141,10 @@ export class GlyphSwarm {
     // Explicit InstancedBufferAttributes: the typed-array-with-stride form goes
     // through an interleaved buffer that three r178's WebGL2 backend does not
     // advance per instance, which collapses the whole swarm onto one glyph.
-    const home = instancedBufferAttribute(new InstancedBufferAttribute(homes, 3));
+    this.homes = new InstancedBufferAttribute(homes, 3);
+    this.homes.setUsage(DynamicDrawUsage);
+    const home = instancedBufferAttribute(this.homes);
+    const surface = instancedBufferAttribute(new InstancedBufferAttribute(normals, 4));
     const seed = instancedBufferAttribute(new InstancedBufferAttribute(seeds, 4));
     this.slots = new InstancedBufferAttribute(new Float32Array(this.count * 2), 2);
     const slot = instancedBufferAttribute(this.slots);
@@ -203,15 +211,47 @@ export class GlyphSwarm {
     const position = mix(body, mix(cell, place, this.slotted), hold);
 
     // --- size, tilt, colour --------------------------------------------------
-    const flying = u.greaterThan(0.0005).and(u.lessThan(0.9995));
     const bodySize = this.size.mul(mix(this.sourceScale, this.destinationScale, e)).mul(mix(float(1), this.swell, env));
-    const edge = select(flying, mix(bodySize, this.formationSize, hold), float(0));
+    const flatEdge = mix(bodySize, this.formationSize, hold);
+
+    // --- the head's own light --------------------------------------------------
+    // On the head a glyph is lit by where its patch of surface faces: glyphs on
+    // the far side fade out, so the head reads as a solid without a mesh behind
+    // it. In the air every glyph is lit alike.
+    const turnedSource = this.source.mul(vec4(surface.xyz, 0)).xyz;
+    const turnedDestination = this.destination.mul(vec4(surface.xyz, 0)).xyz;
+    const normal = mix(turnedSource, turnedDestination, e).normalize();
+    const toEye = cameraPosition.sub(position).normalize();
+    const facing = dot(normal, toEye);
+    // A key from the upper left and a sky from above: the brow, the nose, the
+    // lips and the chin each shade what is beneath them, which is what makes a
+    // cloud of letters read as a face.
+    const key = dot(normal, vec3(-0.55, 0.45, 0.7)).max(0);
+    const sky = normal.y.mul(0.5).add(0.5);
+    const rim = float(1).sub(facing.abs()).pow(3);
+    const lit = key.pow(1.25).mul(0.6).add(sky.mul(0.26)).add(0.14).add(rim.mul(0.3));
+    const aloft = env.mul(4).clamp(0, 1).max(hold);
+    // Fading by facing also thins the pile-up of glyphs along the silhouette.
+    const seen = mix(smoothstep(-0.02, 0.22, facing).mul(facing.clamp(0, 1).pow(0.5).mul(0.6).add(0.4)), float(1), aloft);
+    const tone = surface.w;
+    // Halftone: a glyph in shade is smaller as well as fainter.
+    // Accented glyphs (lips, irises) are drawn finer, so they outline a shape
+    // instead of filling it in: an open mouth has to stay open.
+    const fine = float(1).sub(tone.sub(1).clamp(0, 1).mul(0.4));
+    const edge = flatEdge.mul(mix(lit.clamp(0, 1).mul(0.7).add(0.5).mul(fine), float(1), aloft));
+    // Docked, a glyph stands just proud of the surface it belongs to, so the
+    // occluder hides what is behind the head and never the head's own glyphs.
+    // Aloft, it is lifted along its own line of sight until it clears the head
+    // entirely. That leaves where it is drawn untouched and puts it in front of
+    // the occluder, which can therefore stay on for the glyphs still docked.
+    const clearance = this.radius.mul(mix(this.sourceScale, this.destinationScale, e)).mul(2.5);
+    const proud = position.add(toEye.mul(mix(edge.mul(0.4), clearance, aloft)));
 
     const material = new SpriteNodeMaterial();
     material.transparent = true;
     material.depthWrite = false;
     material.depthTest = true;
-    material.positionNode = position;
+    material.positionNode = proud;
     material.scaleNode = vec2(edge, edge);
     // A glyph tumbles in flight and is upright on the head and in a formation.
     material.rotationNode = env.mul(float(1).sub(hold)).mul(seed.z.sub(0.5)).mul(2.4);
@@ -220,12 +260,24 @@ export class GlyphSwarm {
     const atlasUv = vec2(mod(glyph, ATLAS_GRID), floor(glyph.div(ATLAS_GRID))).add(uv()).div(ATLAS_GRID);
     const sample = texture(atlas, atlasUv);
     const vEnv = varying(env);
-    const vShade = varying(seed.y.mul(0.55).add(0.45));
-    const vAlive = varying(select(flying, float(1), float(0)));
-    // On the body a glyph is the skin's pale ink; in the air it takes the glow
+    // Tone 1 is skin. Above it (an iris) the glyph burns in the glow colour;
+    // below it (sclera, pupil) it thins out. Aloft, every glyph is skin.
+    const accent = mix(tone.sub(1).clamp(0, 1), float(0), aloft);
+    const presence = mix(tone.clamp(0, 1), float(1), aloft);
+    const vLit = varying(mix(lit, float(0.85), aloft).mul(seen).mul(presence).add(accent.mul(seen)));
+    const vGlow = varying(env.mul(0.7).max(accent).max(mix(rim.mul(0.5), float(0), aloft)));
+    // On the head a glyph is the page's ink, lit; in the air it takes the glow
     // colour and thins out, so a dense stream reads as letters, not as a slab.
-    material.colorNode = mix(this.ink, this.glow, vEnv.mul(0.7)).mul(vShade.mul(0.8).add(0.3));
-    material.opacityNode = sample.a.mul(vAlive).mul(vShade.mul(0.5).add(0.5)).mul(float(1).sub(vEnv.mul(0.3)));
+    // Glyphs differ in brightness in the air, where it reads as sparkle; on the
+    // head that variation is noise over the features, so it is mostly ironed out.
+    // Held in a formation, the glyphs are at work: a band of light sweeps
+    // across them and each flickers on its own beat.
+    const sweep = sin(position.x.mul(this.boxSize.x.max(1e-6).reciprocal()).mul(9).sub(this.time.mul(5.5))).mul(0.5).add(0.5);
+    const flicker = sin(this.time.mul(seed.z.mul(9).add(4)).add(seed.x.mul(40))).mul(0.5).add(0.5);
+    const vWork = varying(mix(float(1), sweep.pow(2).mul(0.55).add(flicker.mul(0.2)).add(0.3), hold));
+    const vGrain = varying(mix(seed.y.mul(0.18).add(0.86), seed.y.mul(0.55).add(0.45), aloft));
+    material.colorNode = mix(this.ink, this.glow, vGlow.clamp(0, 1)).mul(vGrain.mul(0.5).add(0.6));
+    material.opacityNode = sample.a.mul(vLit.clamp(0, 1)).mul(vGrain.mul(0.4).add(0.6)).mul(float(1).sub(vEnv.mul(0.3))).mul(vWork);
 
     this.material = material;
     this.mesh = new InstancedMesh(new PlaneGeometry(1, 1), material, this.count);
@@ -273,6 +325,11 @@ export class GlyphSwarm {
       this.slotted.value = 0;
     }
     if (formationSize !== undefined && formationSize > 0) this.formationSize.value = formationSize;
+  }
+
+  /** Upload the homes after the body has rewritten them. */
+  touchHomes(): void {
+    this.homes.needsUpdate = true;
   }
 
   /** Rasterise text to a coverage mask, or null where no 2D canvas exists. */

@@ -41,6 +41,8 @@ import type {
   TTSAdapter,
   VFXEngine,
   VisemeFrame,
+  AudioSourceLike,
+  AudioTap,
 } from '../contracts.js';
 import { createAssetLoader } from '../asset';
 import { bakeThickness, createThicknessBudget } from '../asset/rig.js';
@@ -50,6 +52,7 @@ import { createBehaviorMachine } from '../behavior';
 import { createMotionEngine } from '../motion';
 import { createRendererHost } from '../renderer';
 import { createSpeechEngine } from '../speech/engine';
+import { SpectralLipSync } from '../speech/spectral';
 import { createDemoTTSAdapter } from '../speech/adapters/demo';
 import { createTextSkinEngine } from '../text-skin';
 import { DEFAULT_GRID } from '../text-skin/grid.js';
@@ -268,6 +271,8 @@ class EngineImpl implements Engine {
   private readonly sysVfx: VFXEngine;
   private readonly sysAsset: AssetLoader;
   private readonly sysFlow: FlowEngine = createFlowEngine();
+  private lipSyncTap: AudioTap | null = null;
+  private lipSyncShapes = new SpectralLipSync();
   /** The clip plane handed to the renderer while the flow layer owns placement. */
   private readonly flowClipPlane = new Plane();
   private readonly cameraTarget: [number, number, number] = [0, 0, 0];
@@ -496,6 +501,23 @@ class EngineImpl implements Engine {
 
   get flow(): FlowEngine {
     return this.sysFlow;
+  }
+
+  lipSync(source: AudioSourceLike): () => void {
+    this.lipSyncTap?.dispose();
+    const tap = this.sysAudio.analyse(source);
+    this.lipSyncTap = tap;
+    this.lipSyncShapes = new SpectralLipSync();
+    if (!tap) {
+      this.emitter.emit('error', new Error('lip-sync-unavailable'));
+      return () => undefined;
+    }
+    return () => {
+      tap.dispose();
+      if (this.lipSyncTap !== tap) return;
+      this.lipSyncTap = null;
+      this.sysMotion.clearVisemes();
+    };
   }
 
   setCameraPose(pose: CameraPose): void {
@@ -915,6 +937,8 @@ class EngineImpl implements Engine {
       this.avatar = null;
     }
     this.disposeDisplacedMaterials();
+    this.lipSyncTap?.dispose();
+    this.lipSyncTap = null;
     this.sysFlow.dispose();
     this.sysVfx.dispose();
     this.sysRenderer.dispose();
@@ -1098,6 +1122,7 @@ class EngineImpl implements Engine {
     // wrong surface and sample zero thickness.
     let morphingBody: THREE.Mesh | null = null;
     let anyBody: THREE.Mesh | null = null;
+    const flowEyes: THREE.Mesh[] = [];
     for (const mesh of allMeshes) {
       const original = mesh.material;
       const name = (Array.isArray(original) ? undefined : original?.name) as string | undefined;
@@ -1109,6 +1134,7 @@ class EngineImpl implements Engine {
         continue;
       }
       if (name === 'eye_sclera') {
+        flowEyes.push(mesh);
         const mat = getEyeballMat();
         if (original && !Array.isArray(original) && original !== headMat && original !== mat) {
           this.displacedMaterials.add(original);
@@ -1250,6 +1276,7 @@ class EngineImpl implements Engine {
       root: this.avatar.root,
       camera: this.sysRenderer.camera,
       bodies: bodyMesh ? [bodyMesh] : [],
+      eyes: flowEyes,
     });
     this.applyGlassLayering();
   }
@@ -1753,7 +1780,13 @@ class EngineImpl implements Engine {
 
     // While frozen, skip the motion update entirely: idle and gaze phase off
     // wall-clock time, so even dt=0 would keep breathing between frames.
+    // Audio-driven lip-sync: a voice agent's sound, turned into mouth shapes.
+    const listening = this.lipSyncTap;
+    if (listening) {
+      this.sysMotion.applyVisemeFrame(this.lipSyncShapes.update(dt, listening.read(), listening.sampleRate));
+    }
     if (!this.motionFrozen && !liquidBodyChanging(this.sysVfx)) this.sysMotion.update(dt, this.elapsed);
+    this.sysFlow.sync();
 
     // After motion, so the field reads this frame's pose rather than last
     // frame's, and before the render that consumes the buffers it writes.

@@ -6,7 +6,7 @@
  * engine can be exercised under happy-dom without a real Web Audio backend.
  */
 
-import type { AudioEngine } from '../contracts';
+import type { AudioEngine, AudioSourceLike, AudioTap } from '../contracts';
 
 export interface AudioEngineOptions {
   /** Injectable AudioContext factory for tests. Defaults to `new AudioContext()`. */
@@ -87,6 +87,64 @@ class AudioEngineImpl implements AudioEngine {
     }
     const rms = Math.sqrt(sumSquares / buffer.length);
     return rms < 0 ? 0 : rms > 1 ? 1 : rms;
+  }
+
+  analyse(source: AudioSourceLike): AudioTap | null {
+    if (this._disposed) return null;
+    let ctx: AudioContext;
+    try {
+      ctx = this.ensureContext();
+      if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
+    } catch {
+      return null;
+    }
+    try {
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      analyser.smoothingTimeConstant = 0.5;
+      let node: AudioNode;
+      let owned = true;
+      if (typeof MediaStream !== 'undefined' && source instanceof MediaStream) {
+        node = ctx.createMediaStreamSource(source);
+      } else if (typeof HTMLMediaElement !== 'undefined' && source instanceof HTMLMediaElement) {
+        // Prefer a captured stream: it leaves the element's own playback alone.
+        const capture = (source as HTMLMediaElement & { captureStream?: () => MediaStream }).captureStream;
+        if (typeof capture === 'function') {
+          node = ctx.createMediaStreamSource(capture.call(source));
+        } else {
+          // Rerouting an element through the graph silences it unless it is
+          // also sent on to the speakers.
+          node = ctx.createMediaElementSource(source);
+          node.connect(ctx.destination);
+        }
+      } else {
+        node = source as AudioNode;
+        owned = false;
+      }
+      node.connect(analyser);
+      const bins = new Uint8Array(analyser.frequencyBinCount);
+      let live = true;
+      return {
+        sampleRate: ctx.sampleRate,
+        read: () => {
+          if (live) analyser.getByteFrequencyData(bins);
+          else bins.fill(0);
+          return bins;
+        },
+        dispose: () => {
+          if (!live) return;
+          live = false;
+          try {
+            if (owned) node.disconnect();
+            else node.disconnect(analyser);
+          } catch {
+            /* already detached */
+          }
+        },
+      };
+    } catch {
+      return null;
+    }
   }
 
   suspend(): void {

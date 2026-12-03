@@ -15,6 +15,9 @@
 - [x] Agent picks glyph ink from the page backdrop; light theme reviewed.
 - [x] `via`: thread the swarm through one point on the way.
 - [x] `tools/smoke/flow-sheet.mjs`: ten review scenarios, all landing.
+- [x] Second revision: head drawn as glyphs only (`body.ts`, `occluder.ts`); dissolve gate deleted.
+- [x] `createAgentTools`, `workOn`, `spell`, `say`, `lipSync`; spectral lip-sync.
+- [ ] Spectral lip-sync against a real voice (only synthesised tones so far).
 - [ ] Hardware frame-rate and WebGPU-backend check (not possible in this environment).
 - [ ] `cairn hook all` (CLI not installed in this environment).
 - [ ] Owner look.

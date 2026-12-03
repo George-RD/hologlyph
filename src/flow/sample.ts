@@ -26,17 +26,36 @@ export interface TriangleSource {
   readonly indices?: ArrayLike<number> | null;
 }
 
+/** Relative glyph density for a triangle, from its unit normal and centroid. */
+export type TriangleImportance = (
+  source: number,
+  normal: readonly [number, number, number],
+  centroid: readonly [number, number, number],
+) => number;
+
+/** Where each sample sits: its source, its triangle's corners and weights. */
+export interface SurfaceSamples {
+  readonly count: number;
+  /** Index into the sources, one per sample. */
+  readonly source: Uint16Array;
+  /** Three vertex indices per sample. */
+  readonly corners: Uint32Array;
+  /** Three barycentric weights per sample, matching `corners`. */
+  readonly weights: Float32Array;
+}
+
 /**
- * Draw `count` points uniformly by area from one or more triangle soups.
- * Returns flat XYZ. Degenerate input yields an empty array rather than NaNs.
+ * Choose `count` places uniformly by area across one or more triangle soups,
+ * returned as triangle corners and barycentric weights so a caller can follow
+ * a surface that deforms. Degenerate input yields zero samples, never NaNs.
  */
-export function sampleSurface(
+export function sampleTriangles(
   sources: readonly TriangleSource[],
   count: number,
   rng: () => number,
-): Float32Array {
-  // Cumulative area table across every source.
-  const tris: Array<{ s: number; a: number; b: number; c: number }> = [];
+  importance?: TriangleImportance,
+): SurfaceSamples {
+  const tris: number[] = [];
   const cumulative: number[] = [];
   let total = 0;
   for (let s = 0; s < sources.length; s++) {
@@ -54,17 +73,34 @@ export function sampleSurface(
       const vx = (p[c * 3] ?? 0) - ax, vy = (p[c * 3 + 1] ?? 0) - ay, vz = (p[c * 3 + 2] ?? 0) - az;
       const area = 0.5 * Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
       if (!(area > 0) || !Number.isFinite(area)) continue;
-      total += area;
-      tris.push({ s, a, b, c });
+      const weight = importance
+        ? Math.max(0, importance(s, [
+          (uy * vz - uz * vy) / (2 * area), (uz * vx - ux * vz) / (2 * area), (ux * vy - uy * vx) / (2 * area),
+        ], [ax + (ux + vx) / 3, ay + (uy + vy) / 3, az + (uz + vz) / 3]))
+        : 1;
+      if (!(weight > 0)) continue;
+      total += area * weight;
+      tris.push(s, a, b, c);
       cumulative.push(total);
     }
   }
-  const n = Math.max(0, Math.floor(count));
-  if (tris.length === 0 || n === 0) return new Float32Array(0);
-
-  const out = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    const target = rng() * total;
+  const n = cumulative.length === 0 ? 0 : Math.max(0, Math.floor(count));
+  const source = new Uint16Array(n);
+  const corners = new Uint32Array(n * 3);
+  const weights = new Float32Array(n * 3);
+  // Stratified along the cumulative area: every stretch of surface gets its
+  // share, so the samples are far more even than independent draws. The order
+  // is then shuffled, so a glyph's index says nothing about where it lives.
+  const order = Array.from({ length: n }, (_, i) => i);
+  for (let i = n - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const held = order[i] ?? 0;
+    order[i] = order[j] ?? 0;
+    order[j] = held;
+  }
+  for (let k = 0; k < n; k++) {
+    const i = order[k] ?? 0;
+    const target = ((k + rng()) / n) * total;
     let lo = 0;
     let hi = cumulative.length - 1;
     while (lo < hi) {
@@ -72,19 +108,41 @@ export function sampleSurface(
       if ((cumulative[mid] ?? 0) < target) lo = mid + 1;
       else hi = mid;
     }
-    const tri = tris[lo];
-    const p = tri ? sources[tri.s]?.positions : undefined;
-    if (!tri || !p) continue;
     let u = rng();
     let v = rng();
     if (u + v > 1) {
       u = 1 - u;
       v = 1 - v;
     }
-    const w = 1 - u - v;
-    for (let k = 0; k < 3; k++) {
-      out[i * 3 + k] =
-        w * (p[tri.a * 3 + k] ?? 0) + u * (p[tri.b * 3 + k] ?? 0) + v * (p[tri.c * 3 + k] ?? 0);
+    source[i] = tris[lo * 4] ?? 0;
+    corners[i * 3] = tris[lo * 4 + 1] ?? 0;
+    corners[i * 3 + 1] = tris[lo * 4 + 2] ?? 0;
+    corners[i * 3 + 2] = tris[lo * 4 + 3] ?? 0;
+    weights[i * 3] = 1 - u - v;
+    weights[i * 3 + 1] = u;
+    weights[i * 3 + 2] = v;
+  }
+  return { count: n, source, corners, weights };
+}
+
+/**
+ * Draw `count` points uniformly by area from one or more triangle soups.
+ * Returns flat XYZ. Degenerate input yields an empty array rather than NaNs.
+ */
+export function sampleSurface(
+  sources: readonly TriangleSource[],
+  count: number,
+  rng: () => number,
+): Float32Array {
+  const samples = sampleTriangles(sources, count, rng);
+  const out = new Float32Array(samples.count * 3);
+  for (let i = 0; i < samples.count; i++) {
+    const p = sources[samples.source[i] ?? 0]?.positions;
+    if (!p) continue;
+    for (let c = 0; c < 3; c++) {
+      const vertex = samples.corners[i * 3 + c] ?? 0;
+      const weight = samples.weights[i * 3 + c] ?? 0;
+      for (let k = 0; k < 3; k++) out[i * 3 + k] = (out[i * 3 + k] ?? 0) + weight * (p[vertex * 3 + k] ?? 0);
     }
   }
   return out;

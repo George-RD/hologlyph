@@ -117,20 +117,6 @@ export function destinationKeeps(t: number, rank: number, timing: FlowTiming): b
   return t > landTime(rank, timing);
 }
 
-/**
- * The mask is one affine test, `rank * a + b > 0`, so docked, departing and
- * arriving share a shader with no branch. Docked is `(0, 1)`: always kept.
- */
-export function gateCoefficients(
-  t: number,
-  timing: FlowTiming,
-  phase: 'docked' | 'source' | 'destination',
-): readonly [number, number] {
-  if (phase === 'docked') return [0, 1];
-  if (phase === 'source') return [timing.window, -t];
-  return [-timing.landSlope, t - timing.landBase];
-}
-
 /** Cubic Bezier position. */
 export function bezier(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, u: number): Vec3 {
   const v = 1 - u;

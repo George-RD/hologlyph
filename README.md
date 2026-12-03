@@ -214,8 +214,46 @@ await agent.transition(() => router.push('/inbox'), {
 // its text changes, and the rest of the screen stays put.
 await agent.transition(() => { para.textContent = rewritten; }, { cover: para });
 
-await agent.engine.speak('Two of these need you.');
+await agent.say('Two of these need you.');
+
+// Show it working: the glyphs cover an element for as long as the work takes.
+await agent.workOn(chart, () => redrawChart());
+
+// Become a word for a moment.
+await agent.spell('DONE');
+
+// Lips in time with a voice agent's own audio (a WebRTC stream, an element, a node).
+const stop = agent.lipSync(remoteStream);
 ```
+
+Once placed, the head is drawn as its glyphs and nothing else: about twenty
+thousand letters pinned to the rig's surface, following its visemes, blinks
+and nods. There is no mesh to dissolve, so leaving and arriving have no seam.
+
+### Tools for your application's own AI
+
+`createAgentTools` wraps the agent as tool definitions a language model can
+call. Mark the places it may use with `data-agent-target="name"`; the model
+names places, never selectors.
+
+```ts
+import { createAgent, createAgentTools } from 'hologlyph/agent';
+
+const tools = createAgentTools(agent, {
+  screens: { names: ['home', 'inbox'], show: (name) => router.push(`/${name}`) },
+  work: { redraw: { description: 'redraw the chart', run: (el, detail) => redraw(el, detail) } },
+});
+
+// Claude Messages API: pass tools.definitions() as `tools`, then for each
+// tool_use block the model returns:
+const result = await tools.call(block.name, block.input);   // { ok, message }
+// tools.functions() gives the same tools in the `function` shape.
+```
+
+The tools are `avatar_move_to`, `avatar_rewrite`, `avatar_work_on`,
+`avatar_say`, `avatar_show_text`, `avatar_set_mood` and
+`avatar_change_screen`. `call` never throws: a wrong name or a failed job
+comes back as a message the model can read.
 
 A slot is any element; it only reserves room. The bust is fitted inside it and
 turned to face the viewer from wherever it is. Reduced motion skips the journey

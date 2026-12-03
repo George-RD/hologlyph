@@ -261,3 +261,36 @@ h2 { font-size: 26px; line-height: 1.2; }
 .light .draft { background: #e6effc; }
 .light .doc p:not(.eyebrow) { color: #36435b; }
 .light .doc p.rewritten { color: var(--text); }
+
+/* chart: something for the head to work on that is not text */
+.chart { margin: 22px 0 0; padding: 14px 16px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.chart svg { display: block; width: 100%; height: auto; }
+.chart rect { fill: var(--muted); opacity: 0.55; transition: height 0s; }
+.chart rect.now { fill: var(--accent); opacity: 1; }
+.chart line { stroke: var(--line); stroke-width: 1; }
+.chart figcaption { margin-top: 6px; color: var(--muted); font-size: 12px; }
+
+/* the assistant script: tool calls as the application's model would make them */
+.rail-foot .script { margin-bottom: 10px; padding: 7px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--text); font-size: 12px; text-transform: none; letter-spacing: 0; justify-content: center; }
+.calls {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  z-index: 5;
+  display: grid;
+  gap: 4px;
+  width: min(430px, 60vw);
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  list-style: none;
+  font: 11px/1.45 ui-monospace, "SF Mono", Menlo, monospace;
+  color: var(--muted);
+  pointer-events: none;
+}
+.calls[hidden] { display: none; }
+.calls li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.calls li.live { color: var(--accent); }
+.calls li.failed { color: #e58a8a; }

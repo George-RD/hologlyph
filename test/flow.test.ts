@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FLOW_HANDOVER, FLOW_MAX_WINDOW, destinationKeeps, flowRank, flowShape, flowTiming,
-  formationEnvelope, formationGrid, formationPoint, gateCoefficients, landTime, launchTime,
+  formationEnvelope, formationGrid, formationPoint, landTime, launchTime,
   VIA_PINCH, bezier, controlsThrough, inkCoverage, particlePosition, particleProgress, sampleInk, sourceKeeps, wordBox,
   type FlowParticle, type Vec3,
 } from '../src/flow/path';
@@ -68,19 +68,6 @@ describe('flow timing', () => {
       }
     }
     expect(Number.isFinite(flowRank(1, 0, 0.5))).toBe(true);
-  });
-
-  it('expresses the mask as one affine test that agrees with the predicates', () => {
-    const timing = flowTiming(0.3, 'lifo');
-    expect(gateCoefficients(0.4, timing, 'docked')).toEqual([0, 1]);
-    for (const t of [0.05, 0.2, 0.8, 0.95]) {
-      for (const rank of [0, 0.3, 0.7, 1]) {
-        const [a, b] = gateCoefficients(t, timing, 'source');
-        expect(rank * a + b > 0).toBe(sourceKeeps(t, rank, timing));
-        const [c, d] = gateCoefficients(t, timing, 'destination');
-        expect(rank * c + d > 0).toBe(destinationKeeps(t, rank, timing));
-      }
-    }
   });
 });
 

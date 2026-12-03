@@ -88,6 +88,7 @@ function makeFakeAudio(): AudioEngine {
     connectElement: () => {},
     disconnectElement: () => {},
     readEnergy: () => 0,
+    analyse: () => null,
     suspend: () => {},
     dispose: () => {},
   };

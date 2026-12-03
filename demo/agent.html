@@ -23,6 +23,7 @@
             <option value="curtain">curtain</option>
             <option value="marquee">marquee</option>
           </select>
+          <button type="button" class="script" data-script>Run assistant script</button>
           <label for="moveStyle">Move</label>
           <select id="moveStyle">
             <option value="auto">alternate</option>
@@ -35,10 +36,10 @@
 
       <main class="screens">
         <section class="screen home" data-screen="home" aria-labelledby="homeTitle">
-          <div class="hero-slot" data-agent-slot="home"></div>
+          <div class="hero-slot" data-agent-slot="home" data-agent-target="home"></div>
           <div class="hero-copy">
             <p class="eyebrow">Tuesday, 09:12</p>
-            <h1 id="homeTitle">Good morning. Three things want you today.</h1>
+            <h1 id="homeTitle" data-agent-target="headline">Good morning. Three things want you today.</h1>
             <p class="says" data-says="home"></p>
             <div class="cards">
               <button type="button" class="card" data-go="inbox">
@@ -67,7 +68,7 @@
               <h2 id="inboxTitle">Four conversations</h2>
             </div>
             <div class="chip">
-              <div class="chip-slot" data-agent-slot="inbox"></div>
+              <div class="chip-slot" data-agent-slot="inbox" data-agent-target="inbox"></div>
               <p class="says" data-says="inbox"></p>
             </div>
           </header>
@@ -114,14 +115,22 @@
         <section class="screen notes" data-screen="notes" aria-labelledby="notesTitle" hidden>
           <article class="doc">
             <p class="eyebrow">Notes</p>
-            <h2 id="notesTitle">Field report: the tidal flats</h2>
+            <h2 id="notesTitle" data-agent-target="report-title">Field report: the tidal flats</h2>
             <p>We reached the flats an hour after low water. The channel markers the survey relies on had moved since spring, two of them by more than a boat length, which accounts for most of the disagreement between this year's lines and last.</p>
-            <p data-para="1">The northern sites are a different matter. There the sediment itself has changed character, finer and darker, and the instruments read it as depth where there is none.</p>
-            <p data-para="2">Section three needs the comparison table and a plainer account of what we would do differently. It currently reads as a list of excuses.</p>
+            <p data-para="1" data-agent-target="paragraph-two">The northern sites are a different matter. There the sediment itself has changed character, finer and darker, and the instruments read it as depth where there is none.</p>
+            <p data-para="2" data-agent-target="paragraph-three">Section three needs the comparison table and a plainer account of what we would do differently. It currently reads as a list of excuses.</p>
             <p>Next visit is set for the neap tide, with a second sounding line and somebody who knows the old marks.</p>
+            <figure class="chart" data-agent-target="chart">
+              <svg viewBox="0 0 300 96" role="img" aria-labelledby="chartCaption">
+                <title>Depth readings by site</title>
+                <g data-bars></g>
+                <line x1="0" y1="88" x2="300" y2="88" />
+              </svg>
+              <figcaption id="chartCaption" data-chart-caption>Depth readings by site, this year</figcaption>
+            </figure>
           </article>
           <aside class="companion">
-            <div class="companion-slot" data-agent-slot="notes"></div>
+            <div class="companion-slot" data-agent-slot="notes" data-agent-target="notes"></div>
             <p class="says" data-says="notes"></p>
             <div class="companion-actions">
               <button type="button" data-visit="1">Look at paragraph two</button>
@@ -140,12 +149,13 @@
             <p>Everything is held. Nothing will reach you until this ends.</p>
           </div>
           <div class="corner">
-            <div class="corner-slot" data-agent-slot="focus"></div>
+            <div class="corner-slot" data-agent-slot="focus" data-agent-target="focus"></div>
             <p class="says" data-says="focus"></p>
           </div>
         </section>
       </main>
     </div>
+    <ol class="calls" data-calls aria-label="Tool calls made by the assistant" hidden></ol>
     <script type="module" src="./agent.ts"></script>
   </body>
 </html>
