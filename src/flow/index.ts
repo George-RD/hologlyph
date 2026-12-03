@@ -11,7 +11,8 @@ import { Box3, Euler, Matrix4, Quaternion, Vector3, type BufferAttribute, type I
 import type { FlowBox, FlowEngine, FlowOptions, FlowPose, FlowStage, FlowStyle } from '../contracts';
 import { DissolveGate } from './dissolve';
 import {
-  FLOW_HANDOVER, flowShape, gateCoefficients, type FlowShape, type Vec3,
+  FLOW_HANDOVER, flowShape, gateCoefficients, inkCoverage, sampleInk, wordBox,
+  type FlowShape, type Vec3,
 } from './path';
 import { createFlowRng, sampleSurface, type TriangleSource } from './sample';
 import { createGlyphAtlas, GlyphSwarm, type AtlasCanvasFactory } from './swarm';
@@ -36,6 +37,7 @@ const DEFAULT_DURATION: Record<FlowStyle, number> = {
   leap: 1.6,
   curtain: 2.2,
   marquee: 2.0,
+  word: 2.6,
 };
 const HOME: FlowPose = Object.freeze({ x: 0, y: 0, scale: 1 });
 
@@ -45,6 +47,8 @@ interface Flight {
   readonly style: FlowStyle;
   readonly duration: number;
   readonly box: FlowBox | undefined;
+  /** Parking places and aspect of the word this flight spells, if any. */
+  readonly word: { readonly slots: Float32Array; readonly aspect: number; readonly coverage: number } | null;
   hold: boolean;
   t: number;
   shape: FlowShape | null;
@@ -77,6 +81,7 @@ class FlowEngineImpl implements FlowEngine {
   private reduced = false;
   private disposed = false;
   private ink = '#dbe9ff';
+  private glow = '#5cc8ff';
 
   private readonly scratchMatrix = new Matrix4();
   private readonly scratchPosition = new Vector3();
@@ -155,6 +160,7 @@ class FlowEngineImpl implements FlowEngine {
       const surface = 2 * (size.x * size.y + size.y * size.z + size.z * size.x) * 0.55;
       swarm.size.value = Math.sqrt(surface / Math.max(1, swarm.count)) * 1.3;
       swarm.ink.value.set(this.ink);
+      swarm.glow.value.set(this.glow);
       stage.scene.add(swarm.mesh);
       this.swarm = swarm;
     }
@@ -224,6 +230,7 @@ class FlowEngineImpl implements FlowEngine {
         style,
         duration,
         box: options.box,
+        word: style === 'word' ? this.spell(options.text) : null,
         hold: options.hold === true,
         t: 0,
         shape: null,
@@ -265,9 +272,11 @@ class FlowEngineImpl implements FlowEngine {
     flight.t = Math.min(1, Math.max(0, Number.isFinite(progress) ? progress : 0));
   }
 
-  setInk(color: string): void {
+  setInk(color: string, glow?: string): void {
     this.ink = color;
+    if (glow) this.glow = glow;
     this.swarm?.ink.value.set(color);
+    if (glow) this.swarm?.glow.value.set(glow);
   }
 
   setReducedMotion(reduced: boolean): void {
@@ -380,19 +389,38 @@ class FlowEngineImpl implements FlowEngine {
     ];
   }
 
+  /** Turn text into parking places, or null where it cannot be rasterised. */
+  private spell(text: string | undefined): Flight['word'] {
+    const swarm = this.swarm;
+    if (!text || !swarm) return null;
+    const mask = GlyphSwarm.inkMask(text, this.options.canvasFactory);
+    if (!mask) return null;
+    const slots = sampleInk(mask, swarm.count, createFlowRng(0x51ed270b));
+    if (slots.length === 0) return null;
+    return { slots, aspect: mask.width / mask.height, coverage: inkCoverage(mask) };
+  }
+
   private reshape(flight: Flight): void {
     const stage = this.stage;
     const swarm = this.swarm;
     if (!stage || !swarm) return;
+    const viewport = this.viewport(stage);
+    const word = flight.word;
+    const box = word ? wordBox(flight.box ?? viewport, word.aspect) : flight.box;
     flight.shape = flowShape({
       style: flight.style,
       from: this.bodyCentre(flight.from),
       to: this.bodyCentre(flight.to),
-      viewport: this.viewport(stage),
+      viewport,
       count: swarm.count,
-      ...(flight.box ? { box: flight.box } : {}),
+      ...(box ? { box } : {}),
+      ...(word ? { slots: word.slots } : {}),
     });
-    swarm.applyShape(flight.shape);
+    // Glyphs in a word are sized from the ink each one has to cover.
+    const edge = word && box
+      ? Math.sqrt(((box.maxX - box.minX) * (box.maxY - box.minY) * word.coverage) / swarm.count) * 1.5
+      : undefined;
+    swarm.applyShape(flight.shape, edge);
   }
 
   /**

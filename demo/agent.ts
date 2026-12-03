@@ -10,7 +10,7 @@ import { createAgent } from '../src/agent/index.js';
 import type { FlowStyle } from '../src/contracts.js';
 
 type ScreenName = 'home' | 'inbox' | 'notes' | 'focus';
-type ScreenStyle = 'curtain' | 'marquee';
+type ScreenStyle = 'curtain' | 'marquee' | 'word';
 type MoveStyle = Extract<FlowStyle, 'stream' | 'pour' | 'leap'>;
 
 const LINES: Record<ScreenName, string> = {
@@ -42,7 +42,7 @@ let typing = 0;
 
 function nextScreenStyle(): ScreenStyle {
   if (screenStyle.value !== 'auto') return screenStyle.value as ScreenStyle;
-  return (['curtain', 'marquee'] as const)[screenTurn++ % 2] ?? 'curtain';
+  return (['word', 'curtain', 'marquee'] as const)[screenTurn++ % 3] ?? 'curtain';
 }
 
 function nextMoveStyle(): MoveStyle {
@@ -81,7 +81,7 @@ function show(name: ScreenName): void {
 async function go(name: ScreenName, style: ScreenStyle = nextScreenStyle()): Promise<void> {
   if (name === current || agent.busy || !screens.has(name)) return;
   agent.engine.speech.cancel();
-  await agent.transition(() => show(name), { to: slotOf(name), style });
+  await agent.transition(() => show(name), { to: slotOf(name), style, label: name.toUpperCase() });
   say(name, LINES[name]);
 }
 
@@ -141,6 +141,28 @@ async function visit(which: string): Promise<void> {
   say('notes', which === '2' ? 'This one. It lists excuses; say what changes.' : 'Good. Lead with this, it is your finding.');
 }
 
+/**
+ * The head rewrites a paragraph: its glyphs cover just that paragraph, the
+ * text changes underneath them, and it re-forms beside its work.
+ */
+const REWRITE =
+  'Section three: on the next visit we sound each northern site twice, a week apart, and calibrate against a hand-lead line. '
+  + 'The comparison table below sets this year against last, site by site.';
+
+async function rewrite(): Promise<void> {
+  if (agent.busy) return;
+  const para = need<HTMLElement>('[data-para="2"]');
+  agent.engine.speech.cancel();
+  for (const marked of document.querySelectorAll('.doc p.marked')) marked.classList.remove('marked');
+  await agent.transition(() => {
+    para.textContent = REWRITE;
+    para.classList.add('rewritten');
+  }, { cover: para, to: slotOf('notes'), duration: 2.4 });
+  say('notes', 'Rewritten. It says what changes now.');
+}
+
+need<HTMLElement>('[data-rewrite]').addEventListener('click', () => void rewrite());
+
 for (const button of document.querySelectorAll<HTMLElement>('[data-visit]')) {
   button.addEventListener('click', () => void visit(button.dataset.visit ?? 'home'));
 }
@@ -153,6 +175,8 @@ agent.engine.on('error', (error) => {
   if (error.message === 'synthesis-failed') return;
   console.error('[hologlyph]', error);
 });
+// `?light` flips the mock application to a light theme, to see the glyph ink adapt.
+if (new URLSearchParams(location.search).has('light')) document.documentElement.classList.add('light');
 const initial = location.hash.slice(1) as ScreenName;
 if (screens.has(initial)) show(initial);
 await agent.mount();
@@ -160,5 +184,5 @@ agent.dock(slotOf(current));
 say(current, LINES[current], false);
 
 // Demo-only hook for headless review; the library never sets window globals.
-const review = { agent, go, move, visit, openThread, slotOf, ready: true };
+const review = { agent, go, move, visit, rewrite, openThread, slotOf, ready: true };
 (window as unknown as { __agentDemo: typeof review }).__agentDemo = review;

@@ -1023,15 +1023,20 @@ export interface FlowBox {
  *   positions do not depend on either pose, so the destination can change
  *   while they hold. This is the screen-transition style.
  * - `marquee`: as `curtain`, but parked in one band of text across the view.
+ * - `word`: as `curtain`, but the glyphs gather into the shape of
+ *   `FlowOptions.text`, written large across the view: the head says where it
+ *   is going by becoming the word.
  */
-export type FlowStyle = 'stream' | 'pour' | 'leap' | 'curtain' | 'marquee';
+export type FlowStyle = 'stream' | 'pour' | 'leap' | 'curtain' | 'marquee' | 'word';
 
 export interface FlowOptions {
   readonly style?: FlowStyle;
   /** Seconds for the whole flight, excluding any hold. */
   readonly duration?: number;
-  /** Formation rectangle for `curtain` and `marquee`; defaults to the view. */
+  /** Formation rectangle for `curtain`, `marquee` and `word`; defaults to the view. */
   readonly box?: FlowBox;
+  /** What a `word` flight spells while parked. Without it, `word` is a `curtain`. */
+  readonly text?: string;
   /**
    * Stop half way, with the rig fully dissolved, until `release()`. The
    * caller swaps whatever is underneath and may `retarget()` meanwhile.
@@ -1078,8 +1083,12 @@ export interface FlowEngine extends Disposable {
   /** Freeze the flight clock; `seek` still works. For deterministic captures. */
   setPaused(paused: boolean): void;
   seek(progress: number): void;
-  /** Glyph colour, as any CSS colour string three understands. */
-  setInk(color: string): void;
+  /**
+   * Glyph colour on the body and, optionally, the colour glyphs take in the
+   * air. Any CSS colour string three understands. Pale for dark pages, dark
+   * for light ones; the agent adapter chooses from the page backdrop.
+   */
+  setInk(color: string, glow?: string): void;
   setReducedMotion(reduced: boolean): void;
   /** Advance and write the rig transform. `rootOffsetY` is the emergence offset. */
   update(dt: number, rootOffsetY: number): void;

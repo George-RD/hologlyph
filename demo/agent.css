@@ -241,3 +241,23 @@ h2 { font-size: 26px; line-height: 1.2; }
 @media (prefers-reduced-motion: reduce) {
   .card, .thread { transition: none; }
 }
+
+.doc p.rewritten { color: var(--text); border-left: 2px solid var(--accent); padding-left: 14px; }
+
+/* `?light`: the same application on a light page. */
+:root.light {
+  --bg: #f1f4f9;
+  --panel: #ffffff;
+  --panel-2: #e9eef7;
+  --line: #d3dbe8;
+  --text: #121a2a;
+  --muted: #5d6b84;
+  --accent: #1f6fd6;
+  color-scheme: light;
+}
+
+.light .rail { background: #e9eef7; }
+.light .chip-slot, .light .companion-slot { background: #e3e9f3; }
+.light .draft { background: #e6effc; }
+.light .doc p:not(.eyebrow) { color: #36435b; }
+.light .doc p.rewritten { color: var(--text); }

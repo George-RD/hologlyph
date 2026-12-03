@@ -15,7 +15,7 @@ import {
   cos, cross, dot, float, floor, instancedBufferAttribute, instanceIndex, mix, mod,
   select, sin, smoothstep, texture, uniform, uv, varying, vec2, vec3, vec4,
 } from 'three/tsl';
-import { FLOW_RANK_JITTER, FORMATION_IN, FORMATION_OUT, type FlowShape } from './path';
+import { FLOW_RANK_JITTER, FORMATION_IN, FORMATION_OUT, type FlowShape, type InkMask } from './path';
 
 const ATLAS_GRID = 8;
 const ATLAS_CELL = 48;
@@ -103,6 +103,8 @@ export class GlyphSwarm {
   readonly swirl = uniform(0);
   readonly turbulence = uniform(0);
   readonly formation = uniform(0);
+  /** 1 parks glyphs at their `slots`, 0 in the index grid. */
+  readonly slotted = uniform(0);
   readonly boxMin = uniform(new Vector2());
   readonly boxSize = uniform(new Vector2(1, 1));
   readonly columns = uniform(1);
@@ -115,6 +117,8 @@ export class GlyphSwarm {
   readonly ink = uniform(new Color('#dbe9ff'));
   readonly glow = uniform(new Color('#5cc8ff'));
 
+  /** Per-glyph parking places for a word. Rewritten once per flight, never per frame. */
+  private readonly slots: InstancedBufferAttribute;
   private readonly material: SpriteNodeMaterial;
   private readonly atlas: Texture;
   private disposed = false;
@@ -134,6 +138,8 @@ export class GlyphSwarm {
     // advance per instance, which collapses the whole swarm onto one glyph.
     const home = instancedBufferAttribute(new InstancedBufferAttribute(homes, 3));
     const seed = instancedBufferAttribute(new InstancedBufferAttribute(seeds, 4));
+    this.slots = new InstancedBufferAttribute(new Float32Array(this.count * 2), 2);
+    const slot = instancedBufferAttribute(this.slots);
 
     // --- timing: rank, launch, land, particle-local progress -----------------
     const along = dot(home.sub(this.centre), this.axis);
@@ -192,7 +198,9 @@ export class GlyphSwarm {
       this.boxMin.y.add(this.boxSize.y).sub(row.add(0.5).div(this.rows).mul(this.boxSize.y)),
       0,
     );
-    const position = mix(body, cell, hold);
+    // A word's parking places come per glyph; the grid's come from the index.
+    const place = vec3(this.boxMin.add(slot.mul(this.boxSize)), 0);
+    const position = mix(body, mix(cell, place, this.slotted), hold);
 
     // --- size, tilt, colour --------------------------------------------------
     const flying = u.greaterThan(0.0005).and(u.lessThan(0.9995));
@@ -227,8 +235,11 @@ export class GlyphSwarm {
     this.mesh.visible = false;
   }
 
-  /** Write one flight's shape. Poses and progress are written by the engine. */
-  applyShape(shape: FlowShape): void {
+  /**
+   * Write one flight's shape. Poses and progress are written by the engine.
+   * `formationSize`, when given, overrides the grid-derived glyph edge.
+   */
+  applyShape(shape: FlowShape, formationSize?: number): void {
     this.window.value = shape.timing.window;
     this.landBase.value = shape.timing.landBase;
     this.landSlope.value = shape.timing.landSlope;
@@ -247,6 +258,50 @@ export class GlyphSwarm {
     const cellWidth = (shape.box.maxX - shape.box.minX) / Math.max(1, shape.columns);
     const cellHeight = (shape.box.maxY - shape.box.minY) / Math.max(1, shape.rows);
     this.formationSize.value = Math.min(cellWidth * 1.25, cellHeight) * 0.98;
+    const slots = shape.slots;
+    if (slots && slots.length >= 2) {
+      const target = this.slots.array as Float32Array;
+      const pairs = Math.floor(slots.length / 2);
+      for (let i = 0; i < this.count; i++) {
+        const from = (i % pairs) * 2;
+        target[i * 2] = slots[from] ?? 0;
+        target[i * 2 + 1] = slots[from + 1] ?? 0;
+      }
+      this.slots.needsUpdate = true;
+      this.slotted.value = 1;
+    } else {
+      this.slotted.value = 0;
+    }
+    if (formationSize !== undefined && formationSize > 0) this.formationSize.value = formationSize;
+  }
+
+  /** Rasterise text to a coverage mask, or null where no 2D canvas exists. */
+  static inkMask(text: string, factory: AtlasCanvasFactory = defaultCanvas): InkMask | null {
+    const line = text.replace(/\s+/g, ' ').trim();
+    if (!line) return null;
+    try {
+      const height = 72;
+      const font = `800 ${Math.round(height * 0.86)}px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif`;
+      const probe = factory(8)?.getContext('2d') as CanvasRenderingContext2D | null | undefined;
+      if (!probe) return null;
+      probe.font = font;
+      const width = Math.min(1600, Math.max(8, Math.ceil(probe.measureText(line).width) + 8));
+      const canvas = factory(Math.max(width, height));
+      const ctx = canvas?.getContext('2d') as CanvasRenderingContext2D | null | undefined;
+      if (!canvas || !ctx) return null;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#fff';
+      ctx.font = font;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(line, width / 2, height / 2 + 2, width - 4);
+      const pixels = ctx.getImageData(0, 0, width, height).data;
+      const data = new Uint8Array(width * height);
+      for (let i = 0; i < data.length; i++) data[i] = (pixels[i * 4 + 3] ?? 0) > 96 ? 1 : 0;
+      return { width, height, data };
+    } catch {
+      return null;
+    }
   }
 
   dispose(): void {

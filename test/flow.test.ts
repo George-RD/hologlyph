@@ -2,14 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   FLOW_HANDOVER, FLOW_MAX_WINDOW, destinationKeeps, flowRank, flowShape, flowTiming,
   formationEnvelope, formationGrid, formationPoint, gateCoefficients, landTime, launchTime,
-  particlePosition, particleProgress, sourceKeeps, type FlowParticle, type Vec3,
+  inkCoverage, particlePosition, particleProgress, sampleInk, sourceKeeps, wordBox,
+  type FlowParticle, type Vec3,
 } from '../src/flow/path';
 import { createFlowRng, sampleSurface } from '../src/flow/sample';
 import { createFlowEngine } from '../src/flow/index';
 import type { FlowStyle } from '../src/contracts';
 
 const VIEW = { minX: -2, maxX: 2, minY: -1.2, maxY: 1.2 };
-const STYLES: FlowStyle[] = ['stream', 'pour', 'leap', 'curtain', 'marquee'];
+const STYLES: FlowStyle[] = ['stream', 'pour', 'leap', 'curtain', 'marquee', 'word'];
 const FROM: Vec3 = [-1.2, 0.1, 0];
 const TO: Vec3 = [1.3, -0.6, 0];
 
@@ -123,7 +124,7 @@ describe('flow paths', () => {
   });
 
   it('has every glyph parked at handover for the formation styles', () => {
-    for (const style of ['curtain', 'marquee'] as const) {
+    for (const style of ['curtain', 'marquee', 'word'] as const) {
       const { timing } = flowShape({ style, from: FROM, to: TO, viewport: VIEW, count: 400 });
       for (let i = 0; i <= 10; i++) {
         expect(formationEnvelope(particleProgress(FLOW_HANDOVER, i / 10, timing))).toBe(1);
@@ -216,5 +217,60 @@ describe('flow engine without a stage', () => {
     flow.dispose();
     await flow.flowTo({ x: 1, y: 1, scale: 1 });
     expect(flow.engaged).toBe(false);
+  });
+});
+
+describe('words', () => {
+  // A 4x2 mask with ink only in the left column: an "I".
+  const mask = { width: 4, height: 2, data: [1, 0, 0, 0, 1, 0, 0, 0] };
+
+  it('parks glyphs only on ink, with Y up', () => {
+    const slots = sampleInk(mask, 300, createFlowRng(5));
+    expect(slots).toHaveLength(600);
+    for (let i = 0; i < 300; i++) {
+      expect(slots[i * 2]).toBeGreaterThanOrEqual(0);
+      expect(slots[i * 2]).toBeLessThanOrEqual(0.25);
+      expect(slots[i * 2 + 1]).toBeGreaterThanOrEqual(0);
+      expect(slots[i * 2 + 1]).toBeLessThanOrEqual(1);
+    }
+    const top = { width: 1, height: 2, data: [1, 0] };
+    const high = sampleInk(top, 50, createFlowRng(5));
+    for (let i = 0; i < 50; i++) expect(high[i * 2 + 1]).toBeGreaterThanOrEqual(0.5);
+  });
+
+  it('fills the strokes evenly rather than clumping', () => {
+    const slots = sampleInk(mask, 400, createFlowRng(9));
+    let upper = 0;
+    for (let i = 0; i < 400; i++) if ((slots[i * 2 + 1] ?? 0) > 0.5) upper++;
+    expect(upper).toBe(200);
+  });
+
+  it('yields nothing for an empty mask and measures coverage', () => {
+    expect(sampleInk({ width: 2, height: 2, data: [0, 0, 0, 0] }, 10, createFlowRng(1))).toHaveLength(0);
+    expect(inkCoverage(mask)).toBe(0.25);
+    expect(inkCoverage({ width: 0, height: 0, data: [] })).toBe(0);
+  });
+
+  it('fits a word inside the view, centred, whatever its aspect', () => {
+    for (const aspect of [0.2, 1, 5, 40, Number.NaN]) {
+      const box = wordBox(VIEW, aspect);
+      expect(box.minX).toBeGreaterThanOrEqual(VIEW.minX);
+      expect(box.maxX).toBeLessThanOrEqual(VIEW.maxX);
+      expect(box.maxY - box.minY).toBeLessThanOrEqual((VIEW.maxY - VIEW.minY) * 0.5 + 1e-9);
+      expect((box.minX + box.maxX) / 2).toBeCloseTo(0, 9);
+      expect((box.minY + box.maxY) / 2).toBeCloseTo(0, 9);
+    }
+  });
+
+  it('parks a word flight on its slots, and falls back to the grid without them', () => {
+    const slots = sampleInk(mask, 64, createFlowRng(2));
+    const box = wordBox(VIEW, 2);
+    const shape = flowShape({ style: 'word', from: FROM, to: TO, viewport: VIEW, count: 64, box, slots });
+    const held = particlePosition(0.5, particle(3), FROM, TO, shape);
+    expect(held[0]).toBeCloseTo(box.minX + (slots[6] ?? 0) * (box.maxX - box.minX), 9);
+    expect(held[1]).toBeCloseTo(box.minY + (slots[7] ?? 0) * (box.maxY - box.minY), 9);
+    const plain = flowShape({ style: 'word', from: FROM, to: TO, viewport: VIEW, count: 64 });
+    expect(plain.slots).toBeUndefined();
+    expect(particlePosition(0.5, particle(3), FROM, TO, plain)).toEqual(formationPoint(3, plain));
   });
 });

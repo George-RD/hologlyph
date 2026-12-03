@@ -8,7 +8,7 @@
  * change: the glyphs tile the view, the application swaps what is underneath,
  * and the head re-forms wherever the new screen wants it.
  */
-import type { Disposable, Engine, EngineOptions, FlowEngine, FlowOptions, FlowPose, FlowStyle } from '../contracts';
+import type { Disposable, Engine, EngineOptions, FlowBox, FlowEngine, FlowOptions, FlowPose, FlowStyle } from '../contracts';
 import { createEngine } from '../core/index.js';
 
 /** A rectangle in CSS pixels, viewport relative, as `getBoundingClientRect` gives. */
@@ -35,8 +35,16 @@ export interface AgentFlowOptions extends DockOptions, Pick<FlowOptions, 'style'
 export interface AgentTransitionOptions extends DockOptions {
   /** Where the head sits on the new screen. Defaults to the current anchor, re-measured. */
   readonly to?: AgentTarget;
-  /** `curtain` (default) or `marquee`: the styles whose hold hides a swap. */
-  readonly style?: Extract<FlowStyle, 'curtain' | 'marquee'>;
+  /** `curtain` (default), `marquee` or `word`: the styles whose hold hides a swap. */
+  readonly style?: Extract<FlowStyle, 'curtain' | 'marquee' | 'word'>;
+  /** What a `word` transition spells across the view, such as the new screen's name. */
+  readonly label?: string;
+  /**
+   * Confine the transition to one element instead of the whole view: the
+   * glyphs and the veil cover only its rectangle. For changing one panel, or
+   * rewriting one paragraph, while the rest of the screen stays put.
+   */
+  readonly cover?: AgentTarget;
   readonly duration?: number;
   /** Colour of the veil drawn under the glyphs while the screen swaps; `false` for none. */
   readonly veil?: string | false;
@@ -190,6 +198,7 @@ class AgentImpl implements Agent {
     if (this.disposed) return;
     // The agent is a resident, not a scroll reveal: fully emerged from the start.
     this.engine.setScrollProgress(1);
+    this.applyInk();
     this.resize();
     window.addEventListener('resize', this.resize);
     this.raf = requestAnimationFrame(this.tick);
@@ -212,6 +221,7 @@ class AgentImpl implements Agent {
       return;
     }
     this.flights++;
+    this.applyInk();
     try {
       if (options.anticipate !== false) await this.glanceAt(pose);
       this.anchor = target;
@@ -230,20 +240,29 @@ class AgentImpl implements Agent {
     const flow = this.engine.flow;
     const padding = options.padding ?? this.anchorPadding;
     this.flights++;
+    // Re-read the backdrop each time: the page may have changed theme since mount.
+    this.applyInk();
     this.veiled = options.veil !== false;
     if (this.veiled) this.veil.style.background = options.veil || this.backdropColour();
+    const cover = resolveRect(options.cover ?? null);
+    this.frameVeil(cover);
+    const box = cover ? this.boxFor(cover) : null;
     try {
       // Leave for nowhere in particular: the formation does not depend on the
       // destination, which is only known once the new screen has laid out.
       const landed = flow.flowTo(flow.pose, {
         style: options.style ?? 'curtain',
         hold: true,
+        ...(options.label ? { text: options.label } : {}),
+        ...(box ? { box } : {}),
         ...(options.duration !== undefined ? { duration: options.duration } : {}),
       });
       await flow.reachHold();
       try {
         await swap();
       } finally {
+        // The swap may have resized what is being covered; keep it covered.
+        if (options.cover) this.frameVeil(resolveRect(options.cover));
         if (options.to) this.anchor = options.to;
         this.anchorPadding = padding;
         // One frame for the new screen's layout to exist before it is measured.
@@ -285,6 +304,39 @@ class AgentImpl implements Agent {
       bounds,
       padding,
     });
+  }
+
+  /** Size the veil to a page rectangle, or to the whole view with `null`. */
+  private frameVeil(rect: AgentRect | null): void {
+    const style = this.veil.style;
+    style.inset = 'auto';
+    style.left = `${rect ? rect.left : 0}px`;
+    style.top = `${rect ? rect.top : 0}px`;
+    style.width = rect ? `${rect.width}px` : '100vw';
+    style.height = rect ? `${rect.height}px` : '100vh';
+  }
+
+  /** A page rectangle as a rectangle on the world z=0 plane. */
+  private boxFor(rect: AgentRect): FlowBox {
+    const wpp = worldPerPixel(this.fov, CAMERA_DISTANCE, this.height);
+    return {
+      minX: (rect.left - this.width / 2) * wpp,
+      maxX: (rect.left + rect.width - this.width / 2) * wpp,
+      minY: (this.height / 2 - (rect.top + rect.height)) * wpp,
+      maxY: (this.height / 2 - rect.top) * wpp,
+    };
+  }
+
+  /**
+   * Pale glyphs on a dark page, dark glyphs on a light one. The skin already
+   * adapts to the backdrop; the swarm has to match it or it vanishes mid-air.
+   */
+  private applyInk(): void {
+    const match = /rgba?\(([^)]+)\)/.exec(this.backdropColour());
+    const [r = 5, g = 7, b = 13] = match ? (match[1] ?? '').split(',').map((v) => Number.parseFloat(v)) : [];
+    const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    if (luminance > 0.55) this.engine.flow.setInk('#1b2a44', '#2f6fd0');
+    else this.engine.flow.setInk('#dbe9ff', '#5cc8ff');
   }
 
   /** Turn the head towards where it is about to go, for a beat. */

@@ -20,3 +20,11 @@ Deviations and edge cases found while building, in the order they came up.
   and decision were edited by hand to match; the language battery was run directly.
 - **Pre-existing behaviour kept:** nothing in the liquid, pool, fluid, stage or compositor paths
   changed. The flow engine is inert until first used.
+- **Clearing one side of `inset` collapsed the veil.** Setting `left = ''` after `inset = '0'` left the
+  veil with no width, so a `word` transition showed the new screen behind the word. The veil is
+  now framed with explicit left, top, width and height.
+- **A covered element can change size in the swap.** The rewritten paragraph is a line taller than
+  the one it replaces. The veil is re-measured after the swap; the glyph block keeps the
+  rectangle it parked in, because moving parked glyphs would be a visible jump.
+- **`word` without a 2D canvas is a `curtain`.** Rasterising needs `getImageData`; where there is no
+  canvas (tests, exotic hosts) the flight falls back to the grid in the same box.

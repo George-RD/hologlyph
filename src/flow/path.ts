@@ -190,6 +190,11 @@ export interface FlowShape {
   readonly box: FlowBox;
   readonly columns: number;
   readonly rows: number;
+  /**
+   * Explicit parking places, flat XY in [0,1] across `box` with Y up, one per
+   * glyph. When present they replace the grid: this is how a `word` is spelt.
+   */
+  readonly slots?: Float32Array;
   /** Sweep axis in body space: which side of the head goes first. */
   readonly axis: Vec3;
   /** Glyph size multiplier at mid-flight. */
@@ -205,6 +210,8 @@ export interface FlowShapeInput {
   readonly count: number;
   /** Explicit formation rectangle; defaults per style. */
   readonly box?: FlowBox;
+  /** Parking places for `word`; see `FlowShape.slots`. */
+  readonly slots?: Float32Array;
 }
 
 function normalise(v: Vec3, fallback: Vec3): Vec3 {
@@ -225,7 +232,19 @@ export function formationGrid(box: FlowBox, count: number): { columns: number; r
 }
 
 /** The cell centre a glyph index holds in the formation. */
-export function formationPoint(index: number, shape: Pick<FlowShape, 'box' | 'columns' | 'rows'>): Vec3 {
+export function formationPoint(
+  index: number,
+  shape: Pick<FlowShape, 'box' | 'columns' | 'rows'> & { readonly slots?: Float32Array },
+): Vec3 {
+  const { slots } = shape;
+  if (slots && slots.length >= 2) {
+    const i = (index % Math.floor(slots.length / 2)) * 2;
+    return [
+      shape.box.minX + (slots[i] ?? 0) * (shape.box.maxX - shape.box.minX),
+      shape.box.minY + (slots[i + 1] ?? 0) * (shape.box.maxY - shape.box.minY),
+      0,
+    ];
+  }
   const col = index % shape.columns;
   const row = Math.floor(index / shape.columns) % shape.rows;
   const { box } = shape;
@@ -288,8 +307,9 @@ export function flowShape(input: FlowShapeInput): FlowShape {
       };
     }
     case 'curtain':
+    case 'word':
     case 'marquee': {
-      const box = input.box ?? (style === 'curtain'
+      const box = input.box ?? (style !== 'marquee'
         ? viewport
         : {
             minX: viewport.minX,
@@ -312,7 +332,8 @@ export function flowShape(input: FlowShapeInput): FlowShape {
         turbulence: span * 0.01,
         formation: 1,
         axis: [0, 1, 0],
-        swell: style === 'curtain' ? 1.5 : 1.15,
+        swell: style === 'marquee' ? 1.15 : 1.5,
+        ...(style === 'word' && input.slots && input.slots.length >= 2 ? { slots: input.slots } : {}),
       };
     }
     default: {
@@ -403,4 +424,63 @@ export function particlePosition(
     body[1] + (cell[1] - body[1]) * hold,
     body[2] + (cell[2] - body[2]) * hold,
   ];
+}
+
+// --- words -------------------------------------------------------------------
+
+/** A coverage bitmap: `data[y * width + x] > 0` is ink. Row 0 is the top. */
+export interface InkMask {
+  readonly width: number;
+  readonly height: number;
+  readonly data: ArrayLike<number>;
+}
+
+/**
+ * Scatter `count` parking places over the ink of a mask. Returns flat XY in
+ * [0,1] with Y up, or an empty array when the mask holds no ink. Stratified
+ * over the ink pixels so the strokes fill evenly rather than clumping.
+ */
+export function sampleInk(mask: InkMask, count: number, rng: () => number): Float32Array {
+  const ink: number[] = [];
+  const total = mask.width * mask.height;
+  for (let i = 0; i < total; i++) if ((mask.data[i] ?? 0) > 0) ink.push(i);
+  const n = Math.max(0, Math.floor(count));
+  if (ink.length === 0 || n === 0 || mask.width <= 0 || mask.height <= 0) return new Float32Array(0);
+  const out = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    const pick = ink[Math.min(ink.length - 1, Math.floor(((i + rng()) / n) * ink.length))] ?? 0;
+    const x = pick % mask.width;
+    const y = Math.floor(pick / mask.width);
+    out[i * 2] = (x + rng()) / mask.width;
+    out[i * 2 + 1] = 1 - (y + rng()) / mask.height;
+  }
+  return out;
+}
+
+/** Share of a mask that is ink, 0 to 1. */
+export function inkCoverage(mask: InkMask): number {
+  const total = mask.width * mask.height;
+  if (!(total > 0)) return 0;
+  let ink = 0;
+  for (let i = 0; i < total; i++) if ((mask.data[i] ?? 0) > 0) ink++;
+  return ink / total;
+}
+
+/**
+ * The rectangle a word of the given aspect (width over height) occupies:
+ * centred in `within`, as wide as `fill` allows, never taller than half of it.
+ */
+export function wordBox(within: FlowBox, aspect: number, fill = 0.8): FlowBox {
+  const w = within.maxX - within.minX;
+  const h = within.maxY - within.minY;
+  const a = Number.isFinite(aspect) && aspect > 0 ? aspect : 1;
+  let width = w * fill;
+  let height = width / a;
+  if (height > h * 0.5) {
+    height = h * 0.5;
+    width = height * a;
+  }
+  const cx = (within.minX + within.maxX) / 2;
+  const cy = (within.minY + within.maxY) / 2;
+  return { minX: cx - width / 2, maxX: cx + width / 2, minY: cy - height / 2, maxY: cy + height / 2 };
 }

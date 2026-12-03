@@ -9,11 +9,14 @@ applications)" and lifted prior decisions as constraints. The answer is
 
 **Start here: `demo/agent.html`** (`bun run dev`, then `/hologlyph/agent.html`).
 A mock application with four screens. The head sits somewhere different on
-each. Use the rail to change screens (`curtain` and `marquee` alternate), click
-an inbox row or a notes button to watch it travel within a screen (`stream`,
-`pour`, `leap` alternate). `demo/flow-lab.html` is the bare review page.
+each. Use the rail to change screens (`word`, `curtain` and `marquee`
+alternate), click an inbox row or a notes button to watch it travel within a
+screen (`stream`, `pour`, `leap` alternate), and press "Rewrite paragraph
+three" in Notes to watch it cover and change one paragraph. Add `?light` to
+the URL for a light page. `demo/flow-lab.html` is the bare review page.
 
-To review a flight frame by frame, pause the clock and scrub it:
+`bun tools/smoke/flow-sheet.mjs` regenerates the review frames for every
+style into `tools/smoke/out/flow/`. To review a flight by hand, pause the clock and scrub it:
 `__agentDemo.agent.engine.flow.setPaused(true)`, start a move, then
 `flow.seek(t)` for any `t` in 0..1. Every frame is a pure function of `t`.
 
@@ -25,12 +28,11 @@ What is not done, and is the next unit of work:
    unmeasured.
 3. **`cairn hook all`** was not run: the CLI was not installed in the session
    that built this. The blueprint and decision were edited by hand.
-4. **Ink on light pages.** The swarm's colour is a fixed pale ink;
-   `engine.flow.setInk()` exists but nothing drives it from `skin.backdrop`.
-5. **Speech while travelling** is cancelled by the demo rather than carried.
-6. Ideas the maths already allows and nobody has tried: formations shaped by
-   an element's rectangle (`FlowOptions.box`) so the glyphs fill a card,
-   waypoints, and glyphs that spell real words while parked.
+4. **Speech while travelling** is cancelled by the demo rather than carried.
+5. Ideas nobody has tried yet: waypoints (a flight that threads through
+   several elements), parked glyphs that are themselves the right letters
+   (today a word is drawn *with* glyphs, each still a random character), and
+   the small-size look: at chip size the skin reads as speckle.
 
 The liquid body, pool, fluid, stage and compositor are untouched and still
 gated off. Everything below this line is the sixth pass, kept for the reasoning.

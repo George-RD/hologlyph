@@ -206,8 +206,12 @@ await agent.flowTo(document.querySelector('#row-3')!, {      // travel there
 // then the head re-forms wherever the new screen wants it.
 await agent.transition(() => router.push('/inbox'), {
   to: () => document.querySelector('#assistant-chip'),
-  style: 'curtain',                                          // or 'marquee'
+  style: 'word', label: 'INBOX',                             // or 'curtain', 'marquee'
 });
+
+// Or confine it to one element: the glyphs cover just this paragraph while
+// its text changes, and the rest of the screen stays put.
+await agent.transition(() => { para.textContent = rewritten; }, { cover: para });
 
 await agent.engine.speak('Two of these need you.');
 ```

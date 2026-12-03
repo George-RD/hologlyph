@@ -25,9 +25,9 @@ The head is made of text, so the text is what moves.
 
 3. **Exact endpoints.** Every mid-flight term carries an envelope that is zero at both ends, so at launch and landing a glyph is exactly on its body point. The gate and the swarm share one rank function, so a fragment disappears at the instant its glyph launches.
 
-4. **Styles are numbers.** `stream`, `pour`, `leap`, `curtain` and `marquee` are parameter sets for one shader. New styles are new rows in `flowShape`, not new code paths.
+4. **Styles are numbers.** `stream`, `pour`, `leap`, `curtain`, `marquee` and `word` are parameter sets for one shader. New styles are new rows in `flowShape`, not new code paths.
 
-5. **Formation styles are the screen transition.** In `curtain` and `marquee` the glyphs park in a grid whose cells depend on neither pose. A flight can hold there indefinitely and its destination can be replaced without a visible jump. `agent.transition(swap)` uses exactly that: fly out, hold, let the application swap the screen under a veil, measure where the new screen wants the head, retarget, land.
+5. **Formation styles are the screen transition.** In `curtain`, `marquee` and `word` the glyphs park in places that depend on neither pose: a grid, or for `word` the ink of a rasterised string, so the head spells the name of where it is going in letters as tall as the view allows. The parking places are one instanced attribute written once per flight. A flight can hold there indefinitely and its destination can be replaced without a visible jump. `agent.transition(swap)` uses exactly that: fly out, hold, let the application swap the screen under a veil, measure where the new screen wants the head, retarget, land. With `cover: element` the formation and the veil are confined to one element's rectangle, so the same move changes a panel or rewrites a paragraph while the rest of the screen stays put.
 
 6. **Placement is a pose on the world z=0 plane** (`FlowPose`: x, y, uniform scale) and the rig turns about its own centre to face the camera, so a head docked in a corner still looks out of the screen. The flow engine is inert until first used: a host that never calls it gets the shipped head, untouched root transform and the original clipping plane.
 
@@ -38,11 +38,11 @@ The head is made of text, so the text is what moves.
 - The waterline clipping plane is a world plane at the origin and would cut a docked head and any glyph below it. Once flow is engaged and the body has emerged, the plane is retired; while emerging it rides with the pose.
 - Plain (non-node) materials cannot take the gate. The authored eye trim is hidden for the length of a flight, as the liquid body already does.
 - The swarm samples the bind pose. Head-bone rotation at launch is a few degrees and is hidden by the front's noise; a rig posed far from bind would show a seam.
-- Glyph ink is a flat colour with normal blending so it works on any backdrop; `FlowEngine.setInk` exists for light pages. It is not yet driven from `skin.backdrop` automatically.
+- Glyph ink is a flat colour with normal blending so it works on any backdrop. The agent adapter picks pale or dark ink from the page background at mount and again at the start of every flight; the bare `FlowEngine` leaves it to the host (`setInk`).
 - `lifo` landing order exists in the maths and is tested, but no shipped style uses it: it brings every glyph to the path midpoint at once, which reads as a ball.
 - three r178's WebGL2 backend does not advance an instanced *interleaved* buffer per instance. The swarm uses explicit `InstancedBufferAttribute`s; the typed-array-with-stride form collapses it onto one glyph.
 - The liquid body, pool, fluid, stage participants and compositor are untouched and still gated off. This decision supersedes the liquid body as the answer to "travel", not as code: nothing was removed.
 
 ## Evidence
 
-Reviewed as contact sheets at fixed progress on Chromium with ANGLE/SwiftShader (WebGL2 backend): all five styles in `demo/flow-lab.html`; in `demo/agent.html` the home to inbox `curtain`, inbox to notes `marquee`, notes to focus at 390x800, and in-screen `stream`, `pour` and `leap`. These are software-rendered captures. Frame rate on real hardware and the WebGPU backend have not been measured.
+Reviewed as contact sheets at fixed progress on Chromium with ANGLE/SwiftShader (WebGL2 backend): all five styles in `demo/flow-lab.html`; in `demo/agent.html` the home to inbox `curtain`, inbox to notes `marquee`, home to inbox `word`, notes to focus at 390x800, in-screen `stream`, `pour` and `leap`, the covered paragraph rewrite, and a `word` transition on the light theme (`?light`). These are software-rendered captures. Frame rate on real hardware and the WebGPU backend have not been measured.

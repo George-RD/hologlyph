@@ -10,6 +10,9 @@
 - [x] `createAgent`: overlay canvas, DOM anchors, anchor following, veil, `transition`.
 - [x] Demo application with four screens and in-screen moves.
 - [x] Frame-sheet review of every style, desktop and phone width.
+- [x] `word` style: glyphs park on the ink of a rasterised string.
+- [x] `transition({ cover })`: confine a transition to one element.
+- [x] Agent picks glyph ink from the page backdrop; light theme reviewed.
 - [ ] Hardware frame-rate and WebGPU-backend check (not possible in this environment).
 - [ ] `cairn hook all` (CLI not installed in this environment).
 - [ ] Owner look.
