@@ -39,3 +39,7 @@ Deviations and edge cases found while building, in the order they came up.
 - The synthesised voice test (sawtooth tones) only ever produces `aa` and `ee`: its harmonics pull the centroid up. Unit tests cover the other shapes with band-limited spectra. A real voice has not been tried.
 - In the demo script the model-facing `move_to` onto a paragraph fits the head inside the paragraph, on top of its text. A real integration would mark a margin slot as the target instead.
 - Review video is assembled from seeked frames, and the talking sections use scripted mouth shapes, because the software renderer cannot run in real time.
+
+## Cavity glyphs (2026-12-06)
+
+Owner feedback: the mouth looked wrong when talking. Cause: the bust's skin folds inwards at the mouth and nostrils, and those inner walls were sampled like any other skin. They are hidden at rest, but a viseme drops the jaw and they swing into view, filling the opening with lit glyphs. Fix: `frontDepths()` in `src/flow/body.ts` measures the frontmost forward-facing skin on a 96-cell grid (each triangle fills every cell its bounds touch, at its rearmost corner, so large or sloped triangles neither leave holes nor pass for cavities), and skin more than 1.2% of the bust height behind it gets importance 0. Backward-facing skin is kept only when it is the rearmost there, because the bust caps half its throat inside out. Edge cases found on the way: a centroid-only grid left holes that let half the throat through; filling by centroid depth bared a strip of cheek.

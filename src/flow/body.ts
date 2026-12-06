@@ -58,6 +58,82 @@ export interface GlyphBodySource {
   readonly eye?: boolean;
 }
 
+/** How far behind the frontmost skin, as a fraction of the bust's height, counts as inside a cavity. */
+const CAVITY_DEPTH = 0.012;
+/** Cells along the bust's height in the front-depth grid. */
+const CAVITY_CELLS = 96;
+/** How far in front of the rearmost skin a backward-facing wall must sit to count as inside. */
+const CAVITY_BACK = 0.05;
+
+/**
+ * Measure the frontmost forward-facing skin over an XY grid, in root space.
+ * Returns a lookup giving that depth at a point (the nearest of the 3x3 cells
+ * around it, so a steep slope does not read as a cavity), with the rearmost
+ * skin of any facing there.
+ */
+function frontDepths(
+  soups: readonly TriangleSource[],
+  sources: readonly GlyphBodySource[],
+  minY: number,
+  span: number,
+): (x: number, y: number) => { front: number; back: number } {
+  const cell = span / CAVITY_CELLS;
+  const depths = new Map<number, number>();
+  const backs = new Map<number, number>();
+  const key = (cx: number, cy: number): number => (cx + 4096) * 8192 + (cy + 4096);
+  for (let s = 0; s < soups.length; s++) {
+    const soup = soups[s];
+    if (!soup || sources[s]?.eye) continue;
+    const p = soup.positions;
+    const indices = soup.indices;
+    const triangles = Math.floor((indices ? indices.length : p.length / 3) / 3);
+    for (let t = 0; t < triangles; t++) {
+      const i0 = (indices ? indices[t * 3] ?? 0 : t * 3) * 3;
+      const i1 = (indices ? indices[t * 3 + 1] ?? 0 : t * 3 + 1) * 3;
+      const i2 = (indices ? indices[t * 3 + 2] ?? 0 : t * 3 + 2) * 3;
+      const ux = (p[i1] ?? 0) - (p[i0] ?? 0), uy = (p[i1 + 1] ?? 0) - (p[i0 + 1] ?? 0);
+      const vx = (p[i2] ?? 0) - (p[i0] ?? 0), vy = (p[i2 + 1] ?? 0) - (p[i0 + 1] ?? 0);
+      const z = ((p[i0 + 2] ?? 0) + (p[i1 + 2] ?? 0) + (p[i2 + 2] ?? 0)) / 3;
+      const forwards = ux * vy - uy * vx > 0;
+      const low = Math.min(p[i0 + 2] ?? 0, p[i1 + 2] ?? 0, p[i2 + 2] ?? 0);
+      // Every cell the triangle's bounds touch, so a triangle larger than a
+      // cell leaves no hole for a cavity wall to show through.
+      const x0 = Math.floor(Math.min(p[i0] ?? 0, p[i1] ?? 0, p[i2] ?? 0) / cell);
+      const x1 = Math.floor(Math.max(p[i0] ?? 0, p[i1] ?? 0, p[i2] ?? 0) / cell);
+      const y0 = Math.floor((Math.min(p[i0 + 1] ?? 0, p[i1 + 1] ?? 0, p[i2 + 1] ?? 0) - minY) / cell);
+      const y1 = Math.floor((Math.max(p[i0 + 1] ?? 0, p[i1 + 1] ?? 0, p[i2 + 1] ?? 0) - minY) / cell);
+      for (let cx = x0; cx <= x1; cx++) {
+        for (let cy = y0; cy <= y1; cy++) {
+          const k = key(cx, cy);
+          const rear = backs.get(k);
+          if (rear === undefined || z < rear) backs.set(k, z);
+          if (!forwards) continue;
+          // The triangle's rearmost corner: it is at least this far forward
+          // everywhere, so a slope never passes for a cavity.
+          const known = depths.get(k);
+          if (known === undefined || low > known) depths.set(k, low);
+        }
+      }
+    }
+  }
+  return (x, y) => {
+    const cx = Math.floor(x / cell);
+    const cy = Math.floor((y - minY) / cell);
+    let nearest = Infinity;
+    let rearmost = Infinity;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const k = key(cx + dx, cy + dy);
+        const depth = depths.get(k);
+        if (depth !== undefined && depth < nearest) nearest = depth;
+        const rear = backs.get(k);
+        if (rear !== undefined && rear < rearmost) rearmost = rear;
+      }
+    }
+    return { front: nearest === Infinity ? -Infinity : nearest, back: rearmost };
+  };
+}
+
 export class GlyphBody {
   readonly count: number;
   /** Flat XYZ homes in root space. Rewritten in place by `update()`. */
@@ -107,11 +183,24 @@ export class GlyphBody {
       }
     }
     const span = Math.max(1e-6, maxY - minY);
+    // The skin folds inwards at the mouth and nostrils. Glyphs on those inner
+    // walls are hidden at rest but swing into view when the jaw drops, and
+    // fill the open mouth with lit letters. So the frontmost forward-facing
+    // skin is measured on a grid, and forward-facing skin well behind it
+    // (the inside of a cavity) gets no glyphs: an open mouth is an opening.
+    const front = frontDepths(soups, usable, minY, span);
     const samples = sampleTriangles(soups, count, rng, (s, normal, centroid) => {
       if (usable[s]?.eye) return normal[2] > 0 ? EYE_DENSITY : 0;
-      const front = Math.min(1, Math.max(0, (normal[2] + 0.25) / 0.75));
+      const depth = front(centroid[0], centroid[1]);
+      if (centroid[2] < depth.front - span * CAVITY_DEPTH) {
+        // Behind the face. Skin that looks forwards or sideways there is a
+        // cavity wall; skin that looks backwards is one too unless it is the
+        // back of the head itself (some rigs cap the throat inside out).
+        if (normal[2] > -0.5 || centroid[2] > depth.back + span * CAVITY_BACK) return 0;
+      }
+      const facing = Math.min(1, Math.max(0, (normal[2] + 0.25) / 0.75));
       const height = Math.min(1, Math.max(0, (centroid[1] - minY) / span / BASE_FRACTION));
-      return (BACK_DENSITY + (1 - BACK_DENSITY) * front) * (BASE_DENSITY + (1 - BASE_DENSITY) * height * height);
+      return (BACK_DENSITY + (1 - BACK_DENSITY) * facing) * (BASE_DENSITY + (1 - BASE_DENSITY) * height * height);
     });
     this.count = samples.count;
     this.homes = new Float32Array(this.count * 3);

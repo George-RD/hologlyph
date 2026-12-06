@@ -54,6 +54,31 @@ describe('glyph body', () => {
     }
   });
 
+  it('puts no glyphs inside a cavity: skin behind the face gets none, the back of the head keeps its own', () => {
+    // A face at z = 1, the back of the head at z = -1 (looking backwards), and
+    // between them two cavity walls: one looking forwards, one capped inside out.
+    const face = [0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1];
+    const back = [0, 0, -1, 0, 1, -1, 1, 1, -1, 1, 0, -1];
+    const wall = [0.25, 0.25, 0.2, 0.75, 0.25, 0.2, 0.75, 0.75, 0.2, 0.25, 0.75, 0.2];
+    const flipped = [0.25, 0.25, -0.2, 0.25, 0.75, -0.2, 0.75, 0.75, -0.2, 0.75, 0.25, -0.2];
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new Float32BufferAttribute([...face, ...back, ...wall, ...flipped], 3));
+    geometry.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 9, 10, 8, 10, 11, 12, 13, 14, 12, 14, 15]);
+    const mesh = new Mesh(geometry);
+    const body = new GlyphBody(rigged(mesh), [{ mesh }], 400, createFlowRng(5));
+    expect(body.count).toBe(400);
+    let front = 0;
+    let rear = 0;
+    for (let i = 0; i < body.count; i++) {
+      const z = body.homes[i * 3 + 2] ?? 0;
+      expect(Math.abs(z)).toBeCloseTo(1, 5);
+      if (z > 0) front++;
+      else rear++;
+    }
+    expect(front).toBeGreaterThan(0);
+    expect(rear).toBeGreaterThan(0);
+  });
+
   it('follows a morph target by exactly its influence', () => {
     const geometry = quad();
     geometry.morphAttributes.position = [new Float32BufferAttribute([0, 0, 2, 0, 0, 2, 0, 0, 2, 0, 0, 2], 3)];

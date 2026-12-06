@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The glyph head's open mouth is an opening. Glyphs were being placed on the inner walls of the mouth and nostrils, which are hidden at rest but swing into view when the jaw drops, so a speaking mouth filled with lit letters. `GlyphBody` now measures the frontmost skin on a grid and gives no glyphs to skin behind it (`src/flow/body.ts`), leaving the back of the head alone.
 - `bakeThickness` no longer throws on a rig that ships its own `aThickness` as an ordinary glTF accessor. It flagged the upload through `attr.data`, which only exists on the interleaved buffer `bakeFeatureMasks` declares, so a legal custom rig failed the whole mount.
 
 ## [0.1.0]
