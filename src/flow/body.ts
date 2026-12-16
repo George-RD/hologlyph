@@ -13,6 +13,7 @@ import {
   Matrix4, Vector3, type BufferAttribute, type InterleavedBufferAttribute, type Mesh, type Object3D,
   type SkinnedMesh,
 } from 'three';
+import { rowPlace, sliceRows, type RowLine, type RowPlace } from './rows';
 import { sampleTriangles, type TriangleSource } from './sample';
 
 /** How a glyph is inked. The shader reads this from the fourth normal component. */
@@ -21,11 +22,22 @@ export const TONE_SCLERA = 0.45;
 export const TONE_IRIS = 2;
 export const TONE_PUPIL = 0;
 
-/** Relative glyph density of the back of the head, the base of the bust, and the eyes. */
-const BACK_DENSITY = 0.3;
-const BASE_DENSITY = 0.3;
-const BASE_FRACTION = 0.45;
-const EYE_DENSITY = 2.2;
+/** Glyph density of the eyes, relative to the skin's. */
+const EYE_DENSITY = 4;
+/** A letter's advance along its row, as a fraction of the gap between rows. */
+export const ROW_ADVANCE = 0.62;
+/** How much travel away from the viewer counts towards a letter's advance. */
+const ROW_DEPTH = 0.45;
+/** Relief shading: grid cells up the bust, how many cells round a point count as its surroundings. */
+const RELIEF_CELLS = 96;
+const RELIEF_REACH = 4;
+/** Standing this far proud of the surroundings, as a fraction of the bust's height, is full relief. */
+const RELIEF_DEPTH = 0.02;
+/** How much full relief darkens a hollow and brightens a rise. */
+const RELIEF_SHADE = 0.6;
+const RELIEF_LIFT = 0.45;
+/** Rows across the bust's height in the trial cut that measures the skin's area. */
+const TRIAL_ROWS = 72;
 
 /** Morphs that move the lips and little else, and how much of their peak marks a lip. */
 const LIP_MORPHS = ['viseme_pp', 'viseme_ou', 'mouth_round'] as const;
@@ -136,10 +148,28 @@ function frontDepths(
 
 export class GlyphBody {
   readonly count: number;
-  /** Flat XYZ homes in root space. Rewritten in place by `update()`. */
+  /** Flat XYZ glyph homes in root space. Rewritten in place by `update()`. */
   readonly homes: Float32Array;
-  /** Flat XYZW: rest normal in root space, and the glyph's tone. */
+  /** Flat XYZW: surface normal in root space, and the glyph's tone. Rewritten by `update()`. */
   readonly normals: Float32Array;
+  /**
+   * Each glyph's place in the running text: skin glyphs count on from the top
+   * row, reading along each line; eye glyphs have none (-1).
+   */
+  readonly sequence: Int32Array;
+  /** Gap between rows in root space, or 0 where the body has no rows. */
+  readonly pitch: number;
+  /** How far the text has drifted along its rows, in root space. The caller advances it. */
+  drift = 0;
+
+  /** Places pinned to the surface: row anchors, then eye glyphs. */
+  private readonly pins: Float32Array;
+  private readonly pinNormals: Float32Array;
+  /** Lines of text: their anchors' pins, in reading order. */
+  private readonly lines: Array<{ first: number; count: number; closed: boolean; rate: number; spacing: number }> = [];
+  private readonly linePins: Uint32Array;
+  /** Pins that are glyphs in their own right (the eyes), drawn after the lines' glyphs. */
+  private readonly loosePins: Uint32Array;
 
   private readonly parts: Part[] = [];
   private readonly root: Object3D;
@@ -187,24 +217,124 @@ export class GlyphBody {
     // walls are hidden at rest but swing into view when the jaw drops, and
     // fill the open mouth with lit letters. So the frontmost forward-facing
     // skin is measured on a grid, and forward-facing skin well behind it
-    // (the inside of a cavity) gets no glyphs: an open mouth is an opening.
+    // (the inside of a cavity) shows no glyphs: an open mouth is an opening.
     const front = frontDepths(soups, usable, minY, span);
-    const samples = sampleTriangles(soups, count, rng, (s, normal, centroid) => {
-      if (usable[s]?.eye) return normal[2] > 0 ? EYE_DENSITY : 0;
-      const depth = front(centroid[0], centroid[1]);
-      if (centroid[2] < depth.front - span * CAVITY_DEPTH) {
-        // Behind the face. Skin that looks forwards or sideways there is a
-        // cavity wall; skin that looks backwards is one too unless it is the
-        // back of the head itself (some rigs cap the throat inside out).
-        if (normal[2] > -0.5 || centroid[2] > depth.back + span * CAVITY_BACK) return 0;
+    const place: RowPlace = { source: 0, corners: [0, 0, 0], weights: [0, 0, 0] };
+    const inCavity = (at: RowPlace): boolean => {
+      const p = soups[at.source]?.positions;
+      if (!p) return true;
+      const i0 = at.corners[0] * 3, i1 = at.corners[1] * 3, i2 = at.corners[2] * 3;
+      const [w0, w1, w2] = at.weights;
+      const x = (p[i0] ?? 0) * w0 + (p[i1] ?? 0) * w1 + (p[i2] ?? 0) * w2;
+      const y = (p[i0 + 1] ?? 0) * w0 + (p[i1 + 1] ?? 0) * w1 + (p[i2 + 1] ?? 0) * w2;
+      const z = (p[i0 + 2] ?? 0) * w0 + (p[i1 + 2] ?? 0) * w1 + (p[i2 + 2] ?? 0) * w2;
+      const depth = front(x, y);
+      if (!(z < depth.front - span * CAVITY_DEPTH)) return false;
+      // Behind the face. Skin that looks forwards or sideways there is a
+      // cavity wall; skin that looks backwards is one too unless it is the
+      // back of the head itself (some rigs cap the throat inside out).
+      const ux = (p[i1] ?? 0) - (p[i0] ?? 0), uy = (p[i1 + 1] ?? 0) - (p[i0 + 1] ?? 0), uz = (p[i1 + 2] ?? 0) - (p[i0 + 2] ?? 0);
+      const vx = (p[i2] ?? 0) - (p[i0] ?? 0), vy = (p[i2 + 1] ?? 0) - (p[i0 + 1] ?? 0), vz = (p[i2 + 2] ?? 0) - (p[i0 + 2] ?? 0);
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const facing = nz / (Math.hypot(nx, ny, nz) || 1);
+      return facing > -0.5 || z > depth.back + span * CAVITY_BACK;
+    };
+    // The skin is written in rows, like lines on a page wrapped round the
+    // head. A line that never leaves a cavity is dropped whole.
+    const cut = (pitch: number): RowLine[] => sliceRows(soups, pitch, minY, (s) => !usable[s]?.eye, ROW_DEPTH)
+      .filter((line) => {
+        for (let i = 0; i < line.segments.length; i += 2) {
+          const segment = line.segments[i];
+          if (!segment) continue;
+          place.source = segment.source;
+          for (let k = 0; k < 3; k++) {
+            place.corners[k] = segment.corners[k] ?? 0;
+            place.weights[k] = ((segment.from[k] ?? 0) + (segment.to[k] ?? 0)) * 0.5;
+          }
+          if (!inCavity(place)) return true;
+        }
+        return false;
+      });
+    // A trial cut measures the skin, which settles how far apart rows must be
+    // for the glyphs asked for; the eyes take their share by area first.
+    const wanted = Math.max(0, Math.floor(count));
+    const trial = span / TRIAL_ROWS;
+    let skinArea = 0;
+    for (const line of cut(trial)) skinArea += line.length * trial;
+    let eyeArea = 0;
+    for (let s = 0; s < soups.length; s++) {
+      const soup = soups[s];
+      if (!soup || !usable[s]?.eye) continue;
+      const p = soup.positions;
+      const indices = soup.indices;
+      const triangles = Math.floor((indices ? indices.length : p.length / 3) / 3);
+      for (let t = 0; t < triangles; t++) {
+        const i0 = (indices ? indices[t * 3] ?? 0 : t * 3) * 3;
+        const i1 = (indices ? indices[t * 3 + 1] ?? 0 : t * 3 + 1) * 3;
+        const i2 = (indices ? indices[t * 3 + 2] ?? 0 : t * 3 + 2) * 3;
+        const ux = (p[i1] ?? 0) - (p[i0] ?? 0), uy = (p[i1 + 1] ?? 0) - (p[i0 + 1] ?? 0), uz = (p[i1 + 2] ?? 0) - (p[i0 + 2] ?? 0);
+        const vx = (p[i2] ?? 0) - (p[i0] ?? 0), vy = (p[i2 + 1] ?? 0) - (p[i0 + 1] ?? 0), vz = (p[i2 + 2] ?? 0) - (p[i0 + 2] ?? 0);
+        if (ux * vy - uy * vx > 0) eyeArea += 0.5 * Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
       }
-      const facing = Math.min(1, Math.max(0, (normal[2] + 0.25) / 0.75));
-      const height = Math.min(1, Math.max(0, (centroid[1] - minY) / span / BASE_FRACTION));
-      return (BACK_DENSITY + (1 - BACK_DENSITY) * facing) * (BASE_DENSITY + (1 - BASE_DENSITY) * height * height);
-    });
-    this.count = samples.count;
+    }
+    const eyeShare = eyeArea * EYE_DENSITY;
+    const eyeWanted = skinArea > 0 ? Math.round(wanted * eyeShare / (eyeShare + skinArea)) : eyeShare > 0 ? wanted : 0;
+    const skinWanted = skinArea > 0 ? wanted - eyeWanted : 0;
+    const pitch = skinWanted > 0 ? Math.sqrt(skinArea / (ROW_ADVANCE * skinWanted)) : 0;
+    // Top row first, so the text reads down the head.
+    const rows = pitch > 0 ? cut(pitch).sort((a, b) => b.row - a.row) : [];
+    let written = 0;
+    for (const line of rows) written += line.length;
+    const shares = rows.map((line) => (written > 0 ? skinWanted * line.length / written : 0));
+    const letters = shares.map((share) => Math.floor(share));
+    let spare = skinWanted - letters.reduce((sum, n) => sum + n, 0);
+    for (const i of shares.map((_, index) => index).sort((a, b) => ((shares[b] ?? 0) % 1) - ((shares[a] ?? 0) % 1))) {
+      if (spare <= 0) break;
+      letters[i] = (letters[i] ?? 0) + 1;
+      spare--;
+    }
+    const skinCount = rows.length > 0 ? skinWanted : 0;
+    const eyes = sampleTriangles(soups, eyeWanted, rng, (s, normal) => (usable[s]?.eye && normal[2] > 0 ? 1 : 0));
+    this.pitch = skinCount > 0 ? pitch : 0;
+    this.count = skinCount + eyes.count;
+    const samples = {
+      count: this.count,
+      source: new Uint16Array(this.count),
+      corners: new Uint32Array(this.count * 3),
+      weights: new Float32Array(this.count * 3),
+    };
+    const hidden = new Uint8Array(this.count);
+    this.sequence = new Int32Array(this.count).fill(-1);
+    let anchor = 0;
+    for (let l = 0; l < rows.length; l++) {
+      const line = rows[l];
+      const n = letters[l] ?? 0;
+      if (!line || n === 0) continue;
+      const spacing = line.length / n;
+      // Rows drift at different rates, as lines of a ticker would.
+      const stagger = (((line.row * 0.618) % 1) + 1) % 1;
+      this.lines.push({ first: anchor, count: n, closed: line.closed, rate: 0.75 + stagger * 0.5, spacing });
+      for (let j = 0; j < n; j++) {
+        rowPlace(line, (j + 0.5) * spacing, place);
+        samples.source[anchor] = place.source;
+        for (let k = 0; k < 3; k++) {
+          samples.corners[anchor * 3 + k] = place.corners[k] ?? 0;
+          samples.weights[anchor * 3 + k] = place.weights[k] ?? 0;
+        }
+        hidden[anchor] = inCavity(place) ? 1 : 0;
+        this.sequence[anchor] = anchor;
+        anchor++;
+      }
+    }
+    samples.source.set(eyes.source, skinCount);
+    samples.corners.set(eyes.corners, skinCount * 3);
+    samples.weights.set(eyes.weights, skinCount * 3);
     this.homes = new Float32Array(this.count * 3);
     this.normals = new Float32Array(this.count * 4);
+    this.pins = new Float32Array(this.count * 3);
+    this.pinNormals = new Float32Array(this.count * 4);
+    this.linePins = new Uint32Array(skinCount);
+    this.loosePins = new Uint32Array(eyes.count);
 
     // Group samples by source so each part is one contiguous run.
     const order = Array.from({ length: this.count }, (_, i) => i)
@@ -230,6 +360,8 @@ export class GlyphBody {
       const c = new Vector3();
       for (let i = 0; i < n; i++) {
         const from = order[first + i] ?? 0;
+        if (from < skinCount) this.linePins[from] = first + i;
+        else this.loosePins[from - skinCount] = first + i;
         for (let k = 0; k < 3; k++) {
           corners[i * 3 + k] = samples.corners[from * 3 + k] ?? 0;
           weights[i * 3 + k] = samples.weights[from * 3 + k] ?? 0;
@@ -262,14 +394,14 @@ export class GlyphBody {
         }
         const length = Math.hypot(nx, ny, nz) || 1;
         const g = (first + i) * 4;
-        this.normals[g] = nx / length;
-        this.normals[g + 1] = ny / length;
-        this.normals[g + 2] = nz / length;
-        this.normals[g + 3] = TONE_SKIN;
+        this.pinNormals[g] = nx / length;
+        this.pinNormals[g + 1] = ny / length;
+        this.pinNormals[g + 2] = nz / length;
+        this.pinNormals[g + 3] = hidden[from] ? 0 : TONE_SKIN;
         const h = (first + i) * 3;
-        this.homes[h] = (p[i0 * 3] ?? 0) * w0 + (p[i1 * 3] ?? 0) * w1 + (p[i2 * 3] ?? 0) * w2;
-        this.homes[h + 1] = (p[i0 * 3 + 1] ?? 0) * w0 + (p[i1 * 3 + 1] ?? 0) * w1 + (p[i2 * 3 + 1] ?? 0) * w2;
-        this.homes[h + 2] = (p[i0 * 3 + 2] ?? 0) * w0 + (p[i1 * 3 + 2] ?? 0) * w1 + (p[i2 * 3 + 2] ?? 0) * w2;
+        this.pins[h] = (p[i0 * 3] ?? 0) * w0 + (p[i1 * 3] ?? 0) * w1 + (p[i2 * 3] ?? 0) * w2;
+        this.pins[h + 1] = (p[i0 * 3 + 1] ?? 0) * w0 + (p[i1 * 3 + 1] ?? 0) * w1 + (p[i2 * 3 + 1] ?? 0) * w2;
+        this.pins[h + 2] = (p[i0 * 3 + 2] ?? 0) * w0 + (p[i1 * 3 + 2] ?? 0) * w1 + (p[i2 * 3 + 2] ?? 0) * w2;
       }
 
       // Morph deltas, blended once per sample. A target that moves none of
@@ -317,7 +449,7 @@ export class GlyphBody {
         if (most > 0) {
           for (let i = 0; i < n; i++) {
             const amount = Math.min(1, Math.max(0, ((lipness[i] ?? 0) / most - LIP_THRESHOLD) / (1 - LIP_THRESHOLD)));
-            if (amount > 0) this.normals[(first + i) * 4 + 3] = TONE_SKIN + TONE_LIP_ACCENT * Math.sqrt(amount);
+            if (amount > 0 && (this.pinNormals[(first + i) * 4 + 3] ?? 0) > 0) this.pinNormals[(first + i) * 4 + 3] = TONE_SKIN + TONE_LIP_ACCENT * Math.sqrt(amount);
           }
         }
       }
@@ -349,6 +481,97 @@ export class GlyphBody {
       this.parts.push({ mesh, first, count: n, rest, deltas, joints, jointWeights });
       if (source.eye) this.paintEyes(first, n);
     }
+    this.emboss(span);
+    this.compose();
+  }
+
+  /**
+   * Shade the skin by relief. Even text has no density to model a face with,
+   * so each anchor is compared with the skin around it: what stands proud
+   * (nose, brow, lips, chin) is inked heavier, what sits back (eye sockets,
+   * the sides of the nose, the line of the mouth) lighter. The shade is
+   * carried as the length of the anchor's normal.
+   */
+  private emboss(span: number): void {
+    const { pins, pinNormals, linePins } = this;
+    const cell = span / RELIEF_CELLS;
+    const heights = new Map<number, number>();
+    const key = (cx: number, cy: number): number => (cx + 4096) * 8192 + (cy + 4096);
+    for (const pin of linePins) {
+      if ((pinNormals[pin * 4 + 2] ?? 0) <= 0 || (pinNormals[pin * 4 + 3] ?? 0) <= 0) continue;
+      const k = key(Math.floor((pins[pin * 3] ?? 0) / cell), Math.floor((pins[pin * 3 + 1] ?? 0) / cell));
+      const z = pins[pin * 3 + 2] ?? 0;
+      const known = heights.get(k);
+      if (known === undefined || z > known) heights.set(k, z);
+    }
+    for (const pin of linePins) {
+      if ((pinNormals[pin * 4 + 2] ?? 0) <= 0) continue;
+      const cx = Math.floor((pins[pin * 3] ?? 0) / cell), cy = Math.floor((pins[pin * 3 + 1] ?? 0) / cell);
+      let sum = 0, n = 0;
+      for (let dx = -RELIEF_REACH; dx <= RELIEF_REACH; dx++) {
+        for (let dy = -RELIEF_REACH; dy <= RELIEF_REACH; dy++) {
+          const z = heights.get(key(cx + dx, cy + dy));
+          if (z === undefined) continue;
+          sum += z;
+          n++;
+        }
+      }
+      if (n === 0) continue;
+      const relief = Math.min(1, Math.max(-1, ((pins[pin * 3 + 2] ?? 0) - sum / n) / (span * RELIEF_DEPTH)));
+      const shade = 1 + relief * (relief < 0 ? RELIEF_SHADE : RELIEF_LIFT);
+      pinNormals[pin * 4] = (pinNormals[pin * 4] ?? 0) * shade;
+      pinNormals[pin * 4 + 1] = (pinNormals[pin * 4 + 1] ?? 0) * shade;
+      pinNormals[pin * 4 + 2] = (pinNormals[pin * 4 + 2] ?? 0) * shade;
+    }
+  }
+
+  /**
+   * Set every glyph on its line. A glyph sits between two of its line's
+   * anchors, and slides from one to the next as the text drifts; on a line
+   * with loose ends it fades out at one end and in at the other.
+   */
+  private compose(): void {
+    const { homes, normals, pins, pinNormals, linePins } = this;
+    let g = 0;
+    for (const line of this.lines) {
+      const n = line.count;
+      const phase = -(this.drift * line.rate) / line.spacing;
+      for (let j = 0; j < n; j++, g++) {
+        let f = j + phase;
+        f -= Math.floor(f / n) * n;
+        let i0 = Math.floor(f);
+        let t = f - i0;
+        if (i0 >= n) {
+          i0 = 0;
+          t = 0;
+        }
+        let fade = 1;
+        if (!line.closed && i0 === n - 1) {
+          fade = Math.abs(1 - 2 * t);
+          t = t < 0.5 ? 0 : 1;
+        }
+        const a = linePins[line.first + i0] ?? 0;
+        const b = linePins[line.first + (i0 + 1) % n] ?? 0;
+        const s = 1 - t;
+        homes[g * 3] = (pins[a * 3] ?? 0) * s + (pins[b * 3] ?? 0) * t;
+        homes[g * 3 + 1] = (pins[a * 3 + 1] ?? 0) * s + (pins[b * 3 + 1] ?? 0) * t;
+        homes[g * 3 + 2] = (pins[a * 3 + 2] ?? 0) * s + (pins[b * 3 + 2] ?? 0) * t;
+        normals[g * 4] = (pinNormals[a * 4] ?? 0) * s + (pinNormals[b * 4] ?? 0) * t;
+        normals[g * 4 + 1] = (pinNormals[a * 4 + 1] ?? 0) * s + (pinNormals[b * 4 + 1] ?? 0) * t;
+        normals[g * 4 + 2] = (pinNormals[a * 4 + 2] ?? 0) * s + (pinNormals[b * 4 + 2] ?? 0) * t;
+        normals[g * 4 + 3] = ((pinNormals[a * 4 + 3] ?? 0) * s + (pinNormals[b * 4 + 3] ?? 0) * t) * fade;
+      }
+    }
+    for (let i = 0; i < this.loosePins.length; i++, g++) {
+      const pin = this.loosePins[i] ?? 0;
+      homes[g * 3] = pins[pin * 3] ?? 0;
+      homes[g * 3 + 1] = pins[pin * 3 + 1] ?? 0;
+      homes[g * 3 + 2] = pins[pin * 3 + 2] ?? 0;
+      normals[g * 4] = pinNormals[pin * 4] ?? 0;
+      normals[g * 4 + 1] = pinNormals[pin * 4 + 1] ?? 0;
+      normals[g * 4 + 2] = pinNormals[pin * 4 + 2] ?? 0;
+      normals[g * 4 + 3] = pinNormals[pin * 4 + 3] ?? 0;
+    }
   }
 
   /**
@@ -359,16 +582,16 @@ export class GlyphBody {
   private paintEyes(first: number, count: number): void {
     // Split left from right about the mean X, then measure each ball.
     let meanX = 0;
-    for (let i = 0; i < count; i++) meanX += this.homes[(first + i) * 3] ?? 0;
+    for (let i = 0; i < count; i++) meanX += this.pins[(first + i) * 3] ?? 0;
     meanX /= Math.max(1, count);
     for (const side of [-1, 1]) {
       let n = 0, cx = 0, cy = 0, minX = Infinity, maxX = -Infinity;
       for (let i = 0; i < count; i++) {
-        const x = this.homes[(first + i) * 3] ?? 0;
+        const x = this.pins[(first + i) * 3] ?? 0;
         if ((x - meanX) * side < 0) continue;
         n++;
         cx += x;
-        cy += this.homes[(first + i) * 3 + 1] ?? 0;
+        cy += this.pins[(first + i) * 3 + 1] ?? 0;
         minX = Math.min(minX, x);
         maxX = Math.max(maxX, x);
       }
@@ -378,11 +601,11 @@ export class GlyphBody {
       const radius = Math.max(1e-6, (maxX - minX) * 0.5);
       for (let i = 0; i < count; i++) {
         const g = first + i;
-        const x = this.homes[g * 3] ?? 0;
+        const x = this.pins[g * 3] ?? 0;
         if ((x - meanX) * side < 0) continue;
-        const off = Math.hypot(x - cx, (this.homes[g * 3 + 1] ?? 0) - cy) / radius;
-        const front = (this.normals[g * 4 + 2] ?? 0) > 0;
-        this.normals[g * 4 + 3] = !front ? TONE_SCLERA
+        const off = Math.hypot(x - cx, (this.pins[g * 3 + 1] ?? 0) - cy) / radius;
+        const front = (this.pinNormals[g * 4 + 2] ?? 0) > 0;
+        this.pinNormals[g * 4 + 3] = !front ? TONE_SCLERA
           : off < PUPIL_RADIUS ? TONE_PUPIL
             : off < IRIS_RADIUS ? TONE_IRIS
               : TONE_SCLERA;
@@ -390,11 +613,11 @@ export class GlyphBody {
     }
   }
 
-  /** Recompute every home from the rig's live morphs and bones. */
+  /** Recompute every glyph's home from the rig's live morphs and bones, and the text's drift. */
   update(): void {
     this.root.updateWorldMatrix(true, true);
     this.rootInverse.copy(this.root.matrixWorld).invert();
-    const homes = this.homes;
+    const homes = this.pins;
     for (const part of this.parts) {
       const { mesh, rest, count, first } = part;
       const influences = mesh.morphTargetInfluences;
@@ -459,5 +682,6 @@ export class GlyphBody {
         homes[h + 2] = oz;
       }
     }
+    this.compose();
   }
 }

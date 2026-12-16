@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Bone, BufferAttribute, BufferGeometry, Float32BufferAttribute, Mesh, Object3D, Skeleton, SkinnedMesh, Uint16BufferAttribute } from 'three';
 import { GlyphBody, TONE_IRIS, TONE_PUPIL, TONE_SCLERA, TONE_SKIN } from '../src/flow/body';
+import { rowPlace, sliceRows } from '../src/flow/rows';
 import { createFlowRng, sampleTriangles } from '../src/flow/sample';
 
 /** A unit quad in the XY plane facing +Z, two triangles. */
@@ -40,7 +41,92 @@ describe('surface sampling', () => {
   });
 });
 
+describe('rows of text', () => {
+  /** A square tube round the Y axis, two units tall, each wall facing outwards. */
+  const tube = (): { positions: number[]; indices: number[] } => {
+    const ring = [[-1, 1], [1, 1], [1, -1], [-1, -1]] as const;
+    const positions: number[] = [];
+    const indices: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const a = ring[i] ?? [0, 0], b = ring[(i + 1) % 4] ?? [0, 0];
+      const base = positions.length / 3;
+      // Unwelded on purpose: each wall has its own vertices, as at a mesh seam.
+      positions.push(a[0], 0, a[1], b[0], 0, b[1], b[0], 2, b[1], a[0], 2, a[1]);
+      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+    return { positions, indices };
+  };
+
+  it('cuts a closed surface into rings that run right round it, seams and all', () => {
+    const lines = sliceRows([tube()], 0.5, 0);
+    expect(lines.length).toBe(4);
+    for (const line of lines) {
+      expect(line.closed).toBe(true);
+      expect(line.length).toBeCloseTo(8, 5);
+    }
+  });
+
+  it('reads left to right across the front, and places stay on the surface', () => {
+    const [line] = sliceRows([{ positions: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], indices: [0, 1, 2, 0, 2, 3] }], 1, 0);
+    expect(line?.closed).toBe(false);
+    expect(line?.length).toBeCloseTo(1, 6);
+    if (!line) return;
+    const xs = [0.1, 0.5, 0.9].map((d) => {
+      const at = rowPlace(line, d, { source: 0, corners: [0, 0, 0], weights: [0, 0, 0] });
+      expect(at.weights[0] + at.weights[1] + at.weights[2]).toBeCloseTo(1, 6);
+      const p = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];
+      return at.corners.reduce((x, corner, k) => x + (p[corner * 3] ?? 0) * (at.weights[k] ?? 0), 0);
+    });
+    expect(xs[0]).toBeCloseTo(0.1, 5);
+    expect(xs[1]).toBeCloseTo(0.5, 5);
+    expect(xs[2]).toBeCloseTo(0.9, 5);
+  });
+
+  it('spaces letters further apart where the surface turns away', () => {
+    const [flat] = sliceRows([tube()], 2, 0, () => true, 0.5);
+    // Two walls across (2 each) and two walls in depth (2 each, at half worth).
+    expect(flat?.length).toBeCloseTo(6, 5);
+  });
+});
+
 describe('glyph body', () => {
+  it('writes the skin in level rows, numbered in reading order', () => {
+    const mesh = new Mesh(quad());
+    const body = new GlyphBody(rigged(mesh), [{ mesh }], 300, createFlowRng(11));
+    expect(body.pitch).toBeGreaterThan(0);
+    const rows = new Set<number>();
+    for (let i = 0; i < body.count; i++) {
+      rows.add(Math.round((body.homes[i * 3 + 1] ?? 0) / body.pitch * 2));
+      expect(body.sequence[i]).toBe(i);
+      // Along a row the text runs left to right; a new row starts lower down.
+      if (i > 0) {
+        const dy = (body.homes[i * 3 + 1] ?? 0) - (body.homes[(i - 1) * 3 + 1] ?? 0);
+        if (Math.abs(dy) < 1e-6) expect(body.homes[i * 3] ?? 0).toBeGreaterThan(body.homes[(i - 1) * 3] ?? 0);
+        else expect(dy).toBeLessThan(0);
+      }
+    }
+    expect(rows.size).toBe(Math.round(1 / body.pitch));
+  });
+
+  it('drifts its text along the rows without leaving the surface', () => {
+    const mesh = new Mesh(quad());
+    const body = new GlyphBody(rigged(mesh), [{ mesh }], 300, createFlowRng(11));
+    const before = Float32Array.from(body.homes);
+    body.drift = body.pitch * 0.2;
+    body.update();
+    let moved = 0;
+    for (let i = 0; i < body.count; i++) {
+      expect(body.homes[i * 3 + 1]).toBeCloseTo(before[i * 3 + 1] ?? 0, 6);
+      expect(body.homes[i * 3 + 2]).toBeCloseTo(0, 6);
+      expect(body.homes[i * 3]).toBeGreaterThanOrEqual(0);
+      expect(body.homes[i * 3]).toBeLessThanOrEqual(1);
+      if ((body.homes[i * 3] ?? 0) < (before[i * 3] ?? 0) - 1e-6) moved++;
+    }
+    // All but the glyph leaving each row's end have slid the same way.
+    expect(moved).toBeGreaterThan(body.count * 0.9);
+  });
+
+
   it('places every glyph on the surface with the surface normal and the skin tone', () => {
     const mesh = new Mesh(quad());
     const body = new GlyphBody(rigged(mesh), [{ mesh }], 300, createFlowRng(11));

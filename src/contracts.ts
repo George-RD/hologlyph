@@ -1113,6 +1113,11 @@ export interface FlowEngine extends Disposable {
    * for light ones; the agent adapter chooses from the page backdrop.
    */
   setInk(color: string, glow?: string): void;
+  /**
+   * The text the head's skin is written in: its glyphs spell it out in rows
+   * that drift round the head. Empty keeps the default characters.
+   */
+  setText(text: string): void;
   setReducedMotion(reduced: boolean): void;
   /** Advance and write the rig transform. `rootOffsetY` is the emergence offset. */
   update(dt: number, rootOffsetY: number): void;

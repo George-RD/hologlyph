@@ -123,8 +123,13 @@ export class GlyphSwarm {
   private readonly slots: InstancedBufferAttribute;
   /** Glyph homes in root space; the body rewrites the array, `touchHomes` uploads it. */
   private readonly homes: InstancedBufferAttribute;
+  /** Surface normals and tones; the body rewrites these too as its text drifts. */
+  private readonly surfaces: InstancedBufferAttribute;
+  /** Atlas cell per glyph; below zero draws nothing (a space in the text). */
+  private readonly cells: InstancedBufferAttribute;
+  private readonly atlasNode: { value: Texture };
   private readonly material: SpriteNodeMaterial;
-  private readonly atlas: Texture;
+  private atlas: Texture;
   private disposed = false;
 
   /**
@@ -144,8 +149,14 @@ export class GlyphSwarm {
     this.homes = new InstancedBufferAttribute(homes, 3);
     this.homes.setUsage(DynamicDrawUsage);
     const home = instancedBufferAttribute(this.homes);
-    const surface = instancedBufferAttribute(new InstancedBufferAttribute(normals, 4));
+    this.surfaces = new InstancedBufferAttribute(normals, 4);
+    this.surfaces.setUsage(DynamicDrawUsage);
+    const surface = instancedBufferAttribute(this.surfaces);
     const seed = instancedBufferAttribute(new InstancedBufferAttribute(seeds, 4));
+    const cells = new Float32Array(this.count);
+    for (let i = 0; i < this.count; i++) cells[i] = Math.floor((seeds[i * 4 + 3] ?? 0) * ATLAS_GRID * ATLAS_GRID);
+    this.cells = new InstancedBufferAttribute(cells, 1);
+    const cell_ = instancedBufferAttribute(this.cells);
     this.slots = new InstancedBufferAttribute(new Float32Array(this.count * 2), 2);
     const slot = instancedBufferAttribute(this.slots);
 
@@ -226,19 +237,19 @@ export class GlyphSwarm {
     // A key from the upper left and a sky from above: the brow, the nose, the
     // lips and the chin each shade what is beneath them, which is what makes a
     // cloud of letters read as a face.
-    const key = dot(normal, vec3(-0.55, 0.45, 0.7)).max(0);
+    const key = dot(normal, vec3(-0.68, 0.5, 0.53)).max(0);
     const sky = normal.y.mul(0.5).add(0.5);
     const rim = float(1).sub(facing.abs()).pow(3);
     const lit = key.pow(1.25).mul(0.6).add(sky.mul(0.26)).add(0.14).add(rim.mul(0.3));
     const aloft = env.mul(4).clamp(0, 1).max(hold);
     // Fading by facing also thins the pile-up of glyphs along the silhouette.
-    const seen = mix(smoothstep(-0.02, 0.22, facing).mul(facing.clamp(0, 1).pow(0.5).mul(0.6).add(0.4)), float(1), aloft);
+    const seen = mix(smoothstep(0.04, 0.4, facing).mul(facing.clamp(0, 1).pow(0.5).mul(0.6).add(0.4)), float(1), aloft);
     const tone = surface.w;
     // Halftone: a glyph in shade is smaller as well as fainter.
     // Accented glyphs (lips, irises) are drawn finer, so they outline a shape
     // instead of filling it in: an open mouth has to stay open.
     const fine = float(1).sub(tone.sub(1).clamp(0, 1).mul(0.4));
-    const edge = flatEdge.mul(mix(lit.clamp(0, 1).mul(0.7).add(0.5).mul(fine), float(1), aloft));
+    const edge = flatEdge.mul(mix(lit.clamp(0, 1).mul(0.2).add(0.85).mul(fine), float(1), aloft));
     // Docked, a glyph stands just proud of the surface it belongs to, so the
     // occluder hides what is behind the head and never the head's own glyphs.
     // Aloft, it is lifted along its own line of sight until it clears the head
@@ -256,15 +267,22 @@ export class GlyphSwarm {
     // A glyph tumbles in flight and is upright on the head and in a formation.
     material.rotationNode = env.mul(float(1).sub(hold)).mul(seed.z.sub(0.5)).mul(2.4);
 
-    const glyph = floor(seed.w.mul(ATLAS_GRID * ATLAS_GRID));
-    const atlasUv = vec2(mod(glyph, ATLAS_GRID), floor(glyph.div(ATLAS_GRID))).add(uv()).div(ATLAS_GRID);
+    // Whole numbers, rounded before they are divided: a cell index that
+    // arrives a hair short must not fall into the cell before it.
+    const glyph = floor(cell_.max(0).add(0.5));
+    const atlasRow = floor(glyph.add(0.5).div(ATLAS_GRID));
+    const atlasUv = vec2(glyph.sub(atlasRow.mul(ATLAS_GRID)), atlasRow).add(uv()).div(ATLAS_GRID);
     const sample = texture(atlas, atlasUv);
+    this.atlasNode = sample as unknown as { value: Texture };
+    const vInked = varying(cell_.greaterThanEqual(0).select(float(1), float(0)));
     const vEnv = varying(env);
     // Tone 1 is skin. Above it (an iris) the glyph burns in the glow colour;
     // below it (sclera, pupil) it thins out. Aloft, every glyph is skin.
     const accent = mix(tone.sub(1).clamp(0, 1), float(0), aloft);
     const presence = mix(tone.clamp(0, 1), float(1), aloft);
-    const vLit = varying(mix(lit, float(0.85), aloft).mul(seen).mul(presence).add(accent.mul(seen)));
+    // The body's relief shade rides in on the length of the normal.
+    const relief = surface.xyz.length();
+    const vLit = varying(mix(lit.clamp(0, 1).pow(2.2).mul(1.5).add(0.04).mul(relief.mul(relief)), float(0.85), aloft).mul(seen).mul(presence).add(accent.mul(seen)));
     const vGlow = varying(env.mul(0.7).max(accent).max(mix(rim.mul(0.5), float(0), aloft)));
     // On the head a glyph is the page's ink, lit; in the air it takes the glow
     // colour and thins out, so a dense stream reads as letters, not as a slab.
@@ -277,7 +295,7 @@ export class GlyphSwarm {
     const vWork = varying(mix(float(1), sweep.pow(2).mul(0.55).add(flicker.mul(0.2)).add(0.3), hold));
     const vGrain = varying(mix(seed.y.mul(0.18).add(0.86), seed.y.mul(0.55).add(0.45), aloft));
     material.colorNode = mix(this.ink, this.glow, vGlow.clamp(0, 1)).mul(vGrain.mul(0.5).add(0.6));
-    material.opacityNode = sample.a.mul(vLit.clamp(0, 1)).mul(vGrain.mul(0.4).add(0.6)).mul(float(1).sub(vEnv.mul(0.3))).mul(vWork);
+    material.opacityNode = sample.a.mul(vLit.clamp(0, 1)).mul(vGrain.mul(0.4).add(0.6)).mul(float(1).sub(vEnv.mul(0.3))).mul(vWork).mul(vInked);
 
     this.material = material;
     this.mesh = new InstancedMesh(new PlaneGeometry(1, 1), material, this.count);
@@ -327,9 +345,40 @@ export class GlyphSwarm {
     if (formationSize !== undefined && formationSize > 0) this.formationSize.value = formationSize;
   }
 
-  /** Upload the homes after the body has rewritten them. */
+  /** Upload the homes and surfaces after the body has rewritten them. */
   touchHomes(): void {
     this.homes.needsUpdate = true;
+    this.surfaces.needsUpdate = true;
+  }
+
+  /**
+   * Write the head's text: an atlas of its characters and the cell each glyph
+   * shows. `sequence` is each glyph's place in the running text (see
+   * `GlyphBody.sequence`); glyphs with none keep a character of their own.
+   */
+  setText(text: string, sequence: Int32Array, factory?: AtlasCanvasFactory): void {
+    const line = [...text.replace(/\s+/g, ' ').trim()];
+    const letters = [...new Set(line.filter((ch) => ch !== ' '))].slice(0, ATLAS_GRID * ATLAS_GRID);
+    if (line.length === 0 || letters.length === 0) return;
+    // The atlas is drawn top row first and sampled bottom row first.
+    const flip = (i: number): number => (i % ATLAS_GRID) + (ATLAS_GRID - 1 - Math.floor(i / ATLAS_GRID)) * ATLAS_GRID;
+    const cellOf = new Map(letters.map((ch, i) => [ch, flip(i)] as const));
+    const cells = this.cells.array as Float32Array;
+    for (let i = 0; i < this.count; i++) {
+      const at = sequence[i] ?? -1;
+      if (at < 0) {
+        cells[i] = flip((i * 7) % letters.length);
+        continue;
+      }
+      const ch = line[at % (line.length + 1)];
+      // The text runs on, a space between one pass and the next.
+      cells[i] = ch === undefined || ch === ' ' ? -1 : cellOf.get(ch) ?? flip(at % letters.length);
+    }
+    this.cells.needsUpdate = true;
+    const atlas = createGlyphAtlas(letters.join(''), factory);
+    this.atlas.dispose();
+    this.atlas = atlas;
+    this.atlasNode.value = atlas;
   }
 
   /** Rasterise text to a coverage mask, or null where no 2D canvas exists. */

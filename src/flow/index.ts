@@ -44,6 +44,10 @@ const DEFAULT_DURATION: Record<FlowStyle, number> = {
 };
 /** Glyph edge over the spacing between glyphs: above 1 they overlap into a surface. */
 const GLYPH_OVERLAP = 1.3;
+/** Glyph edge over the gap between rows of the skin's text. */
+const GLYPH_LINE = 1.25;
+/** How fast the skin's text drifts along its rows, in bust heights a second. */
+const DRIFT_SPEED = 0.012;
 const HOME: FlowPose = Object.freeze({ x: 0, y: 0, scale: 1 });
 
 interface Flight {
@@ -87,6 +91,7 @@ class FlowEngineImpl implements FlowEngine {
   private paused = false;
   private reduced = false;
   private disposed = false;
+  private text = '';
   private ink = '#dbe9ff';
   private glow = '#5cc8ff';
 
@@ -182,10 +187,16 @@ class FlowEngineImpl implements FlowEngine {
       made.homes, made.normals, seeds, { centre: this.centre, radius: this.radius },
       createGlyphAtlas(this.options.glyphs, this.options.canvasFactory),
     );
-    // One glyph per sample of surface: edge length from the mean area each owns.
-    const size = box.getSize(new Vector3());
-    const surface = 2 * (size.x * size.y + size.y * size.z + size.z * size.x) * 0.55;
-    swarm.size.value = Math.sqrt(surface / Math.max(1, swarm.count)) * GLYPH_OVERLAP;
+    if (made.pitch > 0) {
+      // Written in rows: a glyph is as tall as its line.
+      swarm.size.value = made.pitch * GLYPH_LINE;
+    } else {
+      // No rows (eyes alone): edge length from the mean area each glyph owns.
+      const size = box.getSize(new Vector3());
+      const surface = 2 * (size.x * size.y + size.y * size.z + size.z * size.x) * 0.55;
+      swarm.size.value = Math.sqrt(surface / Math.max(1, swarm.count)) * GLYPH_OVERLAP;
+    }
+    if (this.text) swarm.setText(this.text, made.sequence, this.options.canvasFactory);
     swarm.ink.value.set(this.ink);
     swarm.glow.value.set(this.glow);
     stage.scene.add(swarm.mesh);
@@ -307,6 +318,11 @@ class FlowEngineImpl implements FlowEngine {
     if (glow) this.swarm?.glow.value.set(glow);
   }
 
+  setText(text: string): void {
+    this.text = text;
+    if (this.swarm && this.body && text) this.swarm.setText(text, this.body.sequence, this.options.canvasFactory);
+  }
+
   setReducedMotion(reduced: boolean): void {
     this.reduced = reduced;
     if (reduced && this.flight) this.finish(this.flight.to);
@@ -355,6 +371,8 @@ class FlowEngineImpl implements FlowEngine {
     if (!swarm || !body) return;
     swarm.mesh.visible = true;
     swarm.time.value += Math.max(0, dt);
+    // The skin's text drifts along its rows; reduced motion holds it still.
+    if (!this.reduced && !this.paused) body.drift += Math.max(0, dt) * DRIFT_SPEED;
     this.occluder?.set(true);
     if (!live?.shape) {
       swarm.progress.value = 0;

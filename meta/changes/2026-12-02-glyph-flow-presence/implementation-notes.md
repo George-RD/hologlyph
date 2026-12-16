@@ -43,3 +43,16 @@ Deviations and edge cases found while building, in the order they came up.
 ## Cavity glyphs (2026-12-06)
 
 Owner feedback: the mouth looked wrong when talking. Cause: the bust's skin folds inwards at the mouth and nostrils, and those inner walls were sampled like any other skin. They are hidden at rest, but a viseme drops the jaw and they swing into view, filling the opening with lit glyphs. Fix: `frontDepths()` in `src/flow/body.ts` measures the frontmost forward-facing skin on a 96-cell grid (each triangle fills every cell its bounds touch, at its rearmost corner, so large or sloped triangles neither leave holes nor pass for cavities), and skin more than 1.2% of the bust height behind it gets importance 0. Backward-facing skin is kept only when it is the rearmost there, because the bust caps half its throat inside out. Edge cases found on the way: a centroid-only grid left holes that let half the throat through; filling by centroid depth bared a strip of cheek.
+
+## Written skin (2026-12-16)
+
+Owner feedback: the glyph head had lost the effect of letters making up the skin and drifting round it; it read as freeform. Cause: glyphs were area-sampled points with random characters, pinned in place. Rebuilt in `src/flow/rows.ts` and `src/flow/body.ts`: horizontal planes cut the skin into lines (segments chained through welded edges, so mesh seams do not break a line), each line is resampled into evenly spaced anchors pinned by barycentric weights as before, and a glyph sits between two neighbouring anchors and slides along as `GlyphBody.drift` advances. Anchors, not glyphs, follow morphs and bones, so the per-frame cost is as it was plus one blend per glyph. Deviations and edge cases:
+
+- Density can no longer vary (back of head, base of bust), so the glyph count is spent evenly; the pitch is solved from a trial cut so the requested count is met exactly.
+- Spacing by true arc length piled letters up where the cheeks turn away. Travel in Z now counts at 0.45 of its worth (`ROW_DEPTH`).
+- Cavity anchors are kept on their line but inked at zero, so text passes behind the lips instead of the line breaking; lines wholly inside a cavity are dropped.
+- Even text cannot model a face by density, and the light alone left the nose and mouth unreadable. `emboss()` shades anchors by relief against the surrounding skin, carried as the length of the normal.
+- The atlas is drawn top row first and sampled bottom row first; harmless with random characters, wrong for text. A cell index also arrived a hair short at the fragment stage and dropped letters; it is rounded before dividing.
+- Drift is advanced by the flow engine's clock and paused with it, so a seeked capture holds the text still unless the capture sets `drift` itself.
+- Glyph order now follows the text, not a shuffle; formations fill in reading order.
+

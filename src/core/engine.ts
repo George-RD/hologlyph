@@ -271,6 +271,7 @@ class EngineImpl implements Engine {
   private readonly sysVfx: VFXEngine;
   private readonly sysAsset: AssetLoader;
   private readonly sysFlow: FlowEngine = createFlowEngine();
+  private unfollowText: (() => void) | null = null;
   private lipSyncTap: AudioTap | null = null;
   private lipSyncShapes = new SpectralLipSync();
   /** The clip plane handed to the renderer while the flow layer owns placement. */
@@ -422,6 +423,7 @@ class EngineImpl implements Engine {
 
     const source: TextSkinSource = options.textSource ?? createDefaultTextSource();
     this.sysTextSkin.setSource(source);
+    this.followText(source);
     this.eyeTextSkin.setSource(source);
     if (options.headConfig) {
       this.sysVfx.setHeadConfig(options.headConfig);
@@ -600,6 +602,14 @@ class EngineImpl implements Engine {
   setTextSkinSource(source: TextSkinSource): void {
     this.sysTextSkin.setSource(source);
     this.eyeTextSkin.setSource(source);
+    this.followText(source);
+  }
+
+  /** Keep the glyph head written in the same text as the skin. */
+  private followText(source: TextSkinSource): void {
+    this.unfollowText?.();
+    this.sysFlow.setText(source.getText());
+    this.unfollowText = source.onChange(() => this.sysFlow.setText(source.getText()));
   }
 
   setVoiceAdapter(adapter: TTSAdapter): void {
@@ -939,6 +949,8 @@ class EngineImpl implements Engine {
     this.disposeDisplacedMaterials();
     this.lipSyncTap?.dispose();
     this.lipSyncTap = null;
+    this.unfollowText?.();
+    this.unfollowText = null;
     this.sysFlow.dispose();
     this.sysVfx.dispose();
     this.sysRenderer.dispose();
