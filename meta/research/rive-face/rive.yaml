@@ -1,0 +1,10 @@
+name: face
+main: main
+scripting: wasm
+artboard:
+  width: 1280
+  height: 720
+  background: "#04060A"
+logs:
+  file: build/rive.log
+  problems: build/problems.log

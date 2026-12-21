@@ -1,0 +1,176 @@
+// The glass the letters lie in, and the eyes behind it.
+struct Glass {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) local: vec3<f32>,
+    @location(1) world: vec3<f32>,
+    @location(2) normal: vec3<f32>,
+}
+@vertex
+fn vsBody(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>) -> Glass {
+    var out: Glass;
+    out.local = position;
+    out.world = placed(posed(position));
+    out.normal = turned(normal, neck(position.y));
+    out.clip = frame.viewProj * vec4<f32>(out.world, 1.0);
+    return out;
+}
+
+fn film(x: f32) -> vec3<f32> { return 0.5 + 0.5 * cos(6.2832 * (x + vec3<f32>(0.0, 0.33, 0.62))); }
+
+@fragment
+fn fsBody(in: Glass, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let held_ = gateOf(in.local, in.world, 0.5, frame.gate.z);
+    let hem = ramp(-0.49, -0.33, in.local.y);
+    let solid = held_ * frame.counts.w;
+    if (solid * hem < 0.06) { discard; }
+    let toEye = normalize(frame.camera.xyz - in.world);
+    var n = normalize(in.normal);
+    let facing = dot(n, toEye);
+    let mouth = vec3<f32>(0.0, -0.045, 0.27);
+    if (!front) {
+        // Inside the mouth there is no anatomy, only the light of the voice.
+        let deep = exp(-distance(in.local, mouth) * 9.0);
+        return vec4<f32>(frame.tint.rgb * (0.004 + frame.sea.z * 0.035) * deep, 1.0) * solid;
+    }
+    let light = normalize(vec3<f32>(-0.55, 0.55, 0.62));
+    let key = max(dot(n, light), 0.0);
+    // Light wraps and warms at the turn, as it does in something translucent.
+    let wrap = clamp((dot(n, light) + 0.35) / 1.35, 0.0, 1.0);
+    let fill = max(dot(n, normalize(vec3<f32>(0.85, 0.05, 0.45))), 0.0);
+    let gloss = pow(max(dot(n, normalize(light + toEye)), 0.0), 60.0);
+    let sheen = pow(max(dot(n, normalize(light + toEye)), 0.0), 9.0);
+    // The rim comes from above and beside, never from under the jaw.
+    let fres = pow(1.0 - clamp(facing, 0.0, 1.0), 3.2) * ramp(-0.55, 0.25, n.y);
+    var c = vec3<f32>(0.012, 0.02, 0.036);
+    c += vec3<f32>(0.022, 0.034, 0.058) * wrap * wrap + vec3<f32>(0.030, 0.034, 0.042) * key * key;
+    c += vec3<f32>(0.008, 0.022, 0.045) * fill;
+    c += vec3<f32>(0.045, 0.052, 0.066) * sheen + vec3<f32>(0.22, 0.24, 0.27) * gloss;
+    c += mix(vec3<f32>(0.25, 0.5, 0.95), film(fres * 0.8 + n.y * 0.4 + in.local.x), 0.5) * fres * 0.42;
+    // A rim light from behind on each side, so the head stands off the dark.
+    c += frame.tint.rgb * pow(clamp(1.0 - facing, 0.0, 1.0), 5.0) * 0.4 * ramp(-0.55, 0.25, n.y);
+    // The voice, travelling out through the glass from the lips.
+    let away = max(distance(in.local, mouth) - 0.05, 0.0);
+    c += frame.tint.rgb * voiceAt(away * 1.7) * exp(-away * 5.0) * 0.045;
+    c += frame.bolt.w * vec3<f32>(0.5, 0.55, 0.8) * (0.2 + 0.8 * max(dot(n, normalize(vec3<f32>(0.6, 0.5, 0.3))), 0.0));
+    // Nostrils are holes, not highlights.
+    c *= ramp(0.008, 0.03, distance(vec3<f32>(abs(in.local.x), in.local.yz), vec3<f32>(0.015, 0.058, 0.295))) * 0.9 + 0.1;
+    // Past the lips, no anatomy: it falls away into the dark.
+    let inside = ramp(0.8, 0.5, length(in.normal));
+    c = mix(c, vec3<f32>(0.006, 0.010, 0.020) + frame.tint.rgb * (0.006 + frame.sea.z * 0.03) * ramp(-0.11, -0.03, in.local.y), inside);
+    let burn = solid * (1.0 - solid) * 4.0;
+    c += frame.tint.rgb * burn * 0.22;
+    let a = ramp(0.06, 0.6, solid) * hem;
+    return vec4<f32>(c * a, a);
+}
+
+struct Ball {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) local: vec3<f32>,
+    @location(1) world: vec3<f32>,
+    @location(2) dir: vec3<f32>,
+}
+@vertex
+fn vsEye(@builtin(vertex_index) vertex: u32, @builtin(instance_index) which: u32) -> Ball {
+    // A sphere from nothing but its vertex number: 24 slices of 16 stacks.
+    let quad = vertex / 6u;
+    var steps = array<vec2<u32>, 6>(vec2(0u, 0u), vec2(1u, 0u), vec2(1u, 1u), vec2(0u, 0u), vec2(1u, 1u), vec2(0u, 1u));
+    let s = steps[vertex % 6u];
+    let a = f32(quad % 24u + s.x) / 24.0 * 2.0 * PI;
+    let b = f32(quad / 24u + s.y) / 16.0 * PI;
+    var out: Ball;
+    out.dir = vec3<f32>(sin(b) * cos(a), cos(b), sin(b) * sin(a));
+    let eye = select(frame.eyeL, frame.eyeR, which == 1u);
+    out.local = eye.xyz + out.dir * eye.w * 0.985;
+    out.world = placed(posed(out.local));
+    out.clip = frame.viewProj * vec4<f32>(out.world, 1.0);
+    return out;
+}
+@fragment
+fn fsEye(in: Ball) -> @location(0) vec4<f32> {
+    let solid = gateOf(in.local, in.world, 0.5, frame.gate.z) * frame.counts.w;
+    if (solid < 0.06) { discard; }
+    let d = normalize(in.dir);
+    // Into the eye's own frame, so the iris is wherever it is looking.
+    let cy = cos(-frame.gaze.x); let sy = sin(-frame.gaze.x);
+    let cx = cos(frame.gaze.y); let sx = sin(frame.gaze.y);
+    let q = vec3<f32>(cy * d.x + sy * d.z, d.y, -sy * d.x + cy * d.z);
+    let g = vec3<f32>(q.x, cx * q.y - sx * q.z, sx * q.y + cx * q.z);
+    let r = length(g.xy);
+    let a = atan2(g.y, g.x);
+    let iris = 0.45;
+    let pupil = 0.19 + frame.gaze.w * 0.08;
+    let n = turned(d, 1.0);
+    let toEye = normalize(frame.camera.xyz - in.world);
+    let light = normalize(vec3<f32>(-0.55, 0.55, 0.62));
+    // The white: soft, shaded by the lids, never bright.
+    let shade = 0.35 + 0.65 * ramp(0.75, -0.15, g.y);
+    var c = vec3<f32>(0.42, 0.45, 0.50) * (0.25 + 0.75 * max(dot(n, light), 0.0)) * shade * (1.0 - 0.55 * ramp(0.55, 1.0, r));
+    if (g.z > 0.0) {
+        let k = clamp((r - pupil) / (iris - pupil), 0.0, 1.0);
+        let fibres = noise(vec3<f32>(cos(a) * 9.0, sin(a) * 9.0, r * 5.0)) * 0.6 + noise(vec3<f32>(cos(a) * 26.0, sin(a) * 26.0, r * 7.0)) * 0.5;
+        let glow = frame.tint.rgb * 0.34 + vec3<f32>(0.03, 0.12, 0.17);
+        var i = glow * (0.18 + fibres * 1.0) * mix(1.0, 0.5, k) * frame.gaze.z * 0.8;
+        i += vec3<f32>(0.75, 0.85, 0.8) * glow * exp(-k * 7.0) * 0.5 * frame.gaze.z;
+        i *= 1.0 - ramp(0.5, 1.0, k) * 0.93;
+        i = mix(vec3<f32>(0.004), i, ramp(pupil - 0.02, pupil + 0.025, r));
+        c = mix(i * (0.55 + 0.45 * shade), c, ramp(iris - 0.025, iris + 0.03, r));
+    }
+    // The cornea: one window, one soft lamp.
+    let h = normalize(light + toEye);
+    let bulge = normalize(n + (n - toEye) * 0.25);
+    c += vec3<f32>(1.0, 1.0, 1.05) * ramp(0.985, 0.994, dot(bulge, h)) * 2.0;
+    c += vec3<f32>(0.4, 0.6, 0.9) * ramp(0.965, 0.99, dot(bulge, normalize(normalize(vec3<f32>(0.6, -0.1, 0.7)) + toEye))) * 0.25;
+    let s = ramp(0.06, 0.6, solid);
+    return vec4<f32>(c * s, s);
+}
+
+// Lightning: a jagged ribbon from the cloud to the ground, and two forks.
+struct Arc { @builtin(position) clip: vec4<f32>, @location(0) across: f32, @location(1) power: f32 }
+fn boltPoint(k: f32, fork: f32) -> vec3<f32> {
+    let seed = frame.stream.w * 17.0 + fork * 5.0;
+    let top = vec3<f32>(frame.bolt.x * 0.45 + fork * 0.12, 0.95, frame.bolt.z - 0.15);
+    let foot = frame.bolt.xyz + vec3<f32>(fork * 0.32, fork * fork * 0.45, 0.0);
+    var p = mix(top, foot, k);
+    var a = 0.17;
+    var f = 5.0;
+    for (var i = 0; i < 4; i++) {
+        let u = k * f;
+        let i0 = floor(u);
+        let m = fract(u);
+        let n0 = vec2<f32>(hash3(vec3<f32>(i0, seed, f)), hash3(vec3<f32>(i0, seed + 9.0, f))) - 0.5;
+        let n1 = vec2<f32>(hash3(vec3<f32>(i0 + 1.0, seed, f)), hash3(vec3<f32>(i0 + 1.0, seed + 9.0, f))) - 0.5;
+        let o = mix(n0, n1, m) * a * (1.0 - fork * 0.0);
+        p += vec3<f32>(o.x, 0.0, o.y);
+        a *= 0.55;
+        f *= 2.3;
+    }
+    return p;
+}
+@vertex
+fn vsBolt(@builtin(vertex_index) vertex: u32, @builtin(instance_index) which: u32) -> Arc {
+    let fork = f32(which % 3u);
+    let kind = select(-fork, fork, fork < 1.5) * select(1.0, 0.5, fork > 1.5);
+    let wide = which / 3u;
+    var steps = array<vec2<f32>, 6>(vec2(0.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(0.0, -1.0), vec2(1.0, 1.0), vec2(0.0, 1.0));
+    let s = steps[vertex % 6u];
+    let from_ = select(0.0, 0.3, which % 3u > 0u);
+    let k = from_ + (f32(vertex / 6u) + s.x) / 72.0 * (1.0 - from_);
+    let main = boltPoint(k, 0.0);
+    let own = mix(main, boltPoint(k, kind), ramp(from_, 1.0, k));
+    let next = mix(boltPoint(k + 0.012, 0.0), boltPoint(k + 0.012, kind), ramp(from_, 1.0, k + 0.012));
+    let p = select(own, main, which % 3u == 0u);
+    let q = select(next, boltPoint(k + 0.012, 0.0), which % 3u == 0u);
+    let toEye = normalize(frame.camera.xyz - p);
+    let side = normalize(cross(toEye, q - p + vec3<f32>(0.0, -1e-4, 0.0)));
+    let width = select(0.0035, 0.045, wide == 1u) * select(1.0, 0.55, which % 3u > 0u);
+    var out: Arc;
+    out.clip = frame.viewProj * vec4<f32>(p + side * s.y * width, 1.0);
+    out.across = s.y;
+    out.power = select(9.0, 0.5, wide == 1u) * select(1.0, 0.45, which % 3u > 0u) * frame.bolt.w;
+    return out;
+}
+@fragment
+fn fsBolt(in: Arc) -> @location(0) vec4<f32> {
+    let e = 1.0 - abs(in.across);
+    return vec4<f32>(vec3<f32>(0.62, 0.7, 1.0) * in.power * e * e, 0.0);
+}
