@@ -57,15 +57,33 @@ fn vsGlyph(
     let voice = voiceAt(max(away - 0.05, 0.0) * 1.7) * exp(-away * 3.4);
     let cool = vec3<f32>(0.42, 0.66, 1.0);
     let pearl = vec3<f32>(1.0, 0.965, 0.93);
-    var skin = pearl * pow(key, 1.5) * 1.15 + cool * (fill * 0.17 + 0.035 + 0.05 * (n.y * 0.5 + 0.5));
+    // Light that can reach here, and light that has bled through from next door.
+    let sky = seat.open * seat.open;
+    let sun = seat.key * seat.key;
+    let bled = ramp(0.0, 0.45, key) * ramp(0.75, 0.15, key) * seat.key;
+    var skin = pearl * pow(key, 1.9) * 1.32 * mix(0.05, 1.0, sun) + vec3<f32>(0.46, 0.20, 0.30) * bled * 0.13;
+    skin += cool * (fill * 0.20 + 0.03 + 0.075 * (n.y * 0.5 + 0.5)) * sky;
     skin *= 0.62 + 0.62 * grain;
-    skin = skin * relief + vec3<f32>(1.0, 0.98, 0.96) * gloss * 0.9 * relief;
-    skin += mix(cool, rainbow(rim * 0.9 + n.y * 0.35 + t * 0.03), 0.45) * rim * 0.5;
-    skin = mix(skin, skin * vec3<f32>(1.2, 0.80, 0.86) * 1.45 + vec3<f32>(0.05, 0.025, 0.035), accent);
+    skin = skin * relief + vec3<f32>(1.0, 0.98, 0.96) * gloss * 1.1 * relief * sun;
+    // Hair, or the idea of it: words combed back from the hairline.
+    let comb = combed(seat.local);
+    let hair = scalp(seat.local, comb);
+    let lit = band(n, normalize(vec3<f32>(-0.45, 0.75, 0.5)), toEye, (comb.y - 0.5) * 0.5);
+    let strand = ramp(0.45, 0.85, comb.y * 0.6 + comb.x * 0.4);
+    skin = mix(skin, cool * 0.05 + (pearl * lit * 0.8 + frame.tint.rgb * 0.10) * (0.12 + strand) * (0.4 + 0.6 * seat.open), hair);
+    // Brows are drawn in the glass; the words over them step back.
+    skin *= 1.0 - 0.88 * brow(seat.local);
+    // Light gathers in the socket rather than leaving a hole.
+    let socket = ramp(0.095, 0.045, lid) * step(0.1, seat.local.z);
+    skin += vec3<f32>(0.50, 0.50, 0.62) * socket * (0.10 + 0.16 * key) * relief;
+    skin += sky * mix(cool, rainbow(rim * 0.9 + n.y * 0.35 + t * 0.03), 0.45) * rim * 0.5;
+    skin = mix(skin, skin * vec3<f32>(0.86, 0.64, 0.72) + vec3<f32>(0.04, 0.02, 0.03), accent);
     skin += (frame.tint.rgb + 0.15) * voice * (0.25 + 0.75 * step(0.55, hash(instance + 313u))) * 0.75;
     // The chest is where the letters run out.
     let hem = ramp(-0.5, -0.3, seat.local.y + (grain - 0.5) * 0.12);
     var skinCover = ramp(0.02, 0.3, facing) * presence * hem;
+    // Nostrils are holes; nothing is written across them.
+    skinCover *= ramp(0.012, 0.030, distance(vec3<f32>(abs(seat.local.x), seat.local.yz), vec3<f32>(0.015, 0.058, 0.295)));
     if (isEye) {
         skinCover = presence * 0.55 * hash(instance + 41u);
         skin = frame.tint.rgb * 0.55 + vec3<f32>(0.16, 0.2, 0.26);
@@ -118,7 +136,7 @@ fn vsGlyph(
     along = normalize(along);
     var over = cross(face, along);
     if (over.y < 0.0) { along = -along; over = -over; }
-    let s = size * placeScale() * (0.92 + 0.14 * grain) * (1.0 - accent * 0.25) * mix(0.62, 1.0, ramp(0.03, 0.075, lid));
+    let s = size * placeScale() * (0.92 + 0.14 * grain) * (1.0 - accent * 0.25) * (mix(0.72, 1.0, ramp(0.040, 0.058, lid)) + 0.16 * ramp(0.045, 0.065, lid) * ramp(0.11, 0.075, lid));
     ax = mix(ax, along * s, on);
     ay = mix(ay, over * s, on);
 

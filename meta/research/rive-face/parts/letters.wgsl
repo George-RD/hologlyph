@@ -2,7 +2,7 @@
 @group(0) @binding(1) var anchors: texture_2d<f32>;
 @group(0) @binding(2) var normals: texture_2d<f32>;
 
-struct Seat { local: vec3<f32>, normal: vec3<f32>, along: vec3<f32>, tone: f32, relief: f32 }
+struct Seat { local: vec3<f32>, normal: vec3<f32>, along: vec3<f32>, tone: f32, relief: f32, open: f32, key: f32 }
 
 fn texel(index: u32) -> vec2<i32> {
     let width = u32(frame.counts.z);
@@ -25,6 +25,8 @@ fn wisp(i: u32) -> Seat {
     seat.along = vec3<f32>(1.0, 0.0, 0.0);
     seat.tone = sin(life * PI) * (1.0 - life * 0.5);
     seat.relief = 1.0;
+    seat.open = 1.0;
+    seat.key = 1.0;
     return seat;
 }
 fn seatOf(row: vec4<f32>, glyph: vec4<f32>) -> Seat {
@@ -48,13 +50,18 @@ fn seatOf(row: vec4<f32>, glyph: vec4<f32>) -> Seat {
     }
     let pa = textureLoad(anchors, texel(a), 0);
     let pb = textureLoad(anchors, texel(b), 0);
-    let n = mix(textureLoad(normals, texel(a), 0).xyz, textureLoad(normals, texel(b), 0).xyz, t);
+    let na = textureLoad(normals, texel(a), 0);
+    let nb = textureLoad(normals, texel(b), 0);
+    let n = mix(na.xyz, nb.xyz, t);
     var seat: Seat;
     seat.local = mix(pa.xyz, pb.xyz, t);
     seat.tone = mix(pa.w, pb.w, t) * fade;
     seat.relief = length(n);
     seat.normal = n / max(seat.relief, 1e-4);
     seat.along = pb.xyz - pa.xyz;
+    // Openness to the sky in thousands, and sight of the lamp in the rest.
+    seat.open = mix(floor(na.w), floor(nb.w), t) / 1000.0;
+    seat.key = mix(fract(na.w), fract(nb.w), t);
     if (glyph.w >= 0.0) { return wisp(u32(glyph.w)); }
     return seat;
 }

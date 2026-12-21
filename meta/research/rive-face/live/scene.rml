@@ -1,0 +1,115 @@
+<Rive version="1" kind="fragment">
+    <!-- One scripted layout that fills the artboard. Everything a host can say
+         to it is a property of the Head view model; see README.md. -->
+    <Artboard defaultStateMachineId="0:7" viewModelId="0:40" viewModelInstanceId="0:41" clip="true" width="1280" height="720" styleId="0:5" name="Main" id="0:2">
+        <LayoutComponentStyle name="Artboard Style" id="0:5"/>
+        <LayoutComponent width="1280" height="720" styleId="0:11" name="Root" id="0:10">
+            <LayoutComponentStyle layoutWidthScaleType="1" layoutHeightScaleType="1" widthUnitsValue="3" heightUnitsValue="3" name="Layout Style" id="0:11"/>
+            <ScriptedLayout scriptAssetId="0:80" name="Head" id="0:12"/>
+        </LayoutComponent>
+        <StateMachine name="State Machine 1" id="0:7">
+            <StateMachineLayer name="Layer 1" id="0:8">
+                <AnyState x="200" y="-120"/>
+                <ExitState x="400" y="-120"/>
+                <EntryState/>
+            </StateMachineLayer>
+        </StateMachine>
+    </Artboard>
+    <ImageAsset file="atlas.png" name="atlas" id="0:81"/>
+    <BlobAsset file="face.bin" name="face" id="0:82"/>
+    <ScriptAsset file="main.as" name="main" id="0:80"/>
+    <DataEnumCustom name="Be" id="0:100">
+        <DataEnumValue key="face" value="face" id="0:101"/>
+        <DataEnumValue key="wind" value="wind" id="0:102"/>
+        <DataEnumValue key="storm" value="storm" id="0:103"/>
+        <DataEnumValue key="water" value="water" id="0:104"/>
+        <DataEnumValue key="listen" value="listen" id="0:105"/>
+        <DataEnumValue key="think" value="think" id="0:106"/>
+    </DataEnumCustom>
+    <DataEnumCustom name="Via" id="0:110">
+        <DataEnumValue key="auto" value="auto" id="0:111"/>
+        <DataEnumValue key="wind" value="wind" id="0:112"/>
+        <DataEnumValue key="storm" value="storm" id="0:113"/>
+        <DataEnumValue key="water" value="water" id="0:114"/>
+    </DataEnumCustom>
+    <DataEnumCustom name="Mood" id="0:120">
+        <DataEnumValue key="calm" value="calm" id="0:121"/>
+        <DataEnumValue key="warm" value="warm" id="0:122"/>
+        <DataEnumValue key="curious" value="curious" id="0:123"/>
+        <DataEnumValue key="serious" value="serious" id="0:124"/>
+    </DataEnumCustom>
+    <DataEnumCustom name="Phase" id="0:130">
+        <DataEnumValue key="held" value="held" id="0:131"/>
+        <DataEnumValue key="leaving" value="leaving" id="0:132"/>
+        <DataEnumValue key="loose" value="loose" id="0:133"/>
+        <DataEnumValue key="arriving" value="arriving" id="0:134"/>
+        <DataEnumValue key="travelling" value="travelling" id="0:135"/>
+    </DataEnumCustom>
+
+    <ViewModel defaultInstanceId="0:61" name="Mouth" id="0:60">
+        <ViewModelPropertyNumber name="sil" id="0:62"/>
+        <ViewModelPropertyNumber name="aa" id="0:63"/>
+        <ViewModelPropertyNumber name="ee" id="0:64"/>
+        <ViewModelPropertyNumber name="ih" id="0:65"/>
+        <ViewModelPropertyNumber name="oh" id="0:66"/>
+        <ViewModelPropertyNumber name="ou" id="0:67"/>
+        <ViewModelPropertyNumber name="pp" id="0:68"/>
+        <ViewModelPropertyNumber name="ff" id="0:69"/>
+        <ViewModelPropertyNumber name="th" id="0:70"/>
+        <ViewModelPropertyNumber name="dd" id="0:71"/>
+        <ViewModelPropertyNumber name="kk" id="0:72"/>
+        <ViewModelPropertyNumber name="ch" id="0:73"/>
+        <ViewModelPropertyNumber name="ss" id="0:74"/>
+        <ViewModelPropertyNumber name="nn" id="0:75"/>
+        <ViewModelPropertyNumber name="rr" id="0:76"/>
+        <ViewModelInstance exports="true" name="Closed" id="0:61">
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:62"/>
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:63"/>
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:64"/>
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:65"/>
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:66"/>
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:67"/>
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:68"/>
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:69"/>
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:70"/>
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:71"/>
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:72"/>
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:73"/>
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:74"/>
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:75"/>
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:76"/>
+        </ViewModelInstance>
+    </ViewModel>
+    <ViewModel defaultInstanceId="0:41" name="Head" id="0:40">
+        <ViewModelPropertyEnumCustom enumId="0:100" name="be" id="0:42"/>
+        <ViewModelPropertyEnumCustom enumId="0:110" name="via" id="0:43"/>
+        <ViewModelPropertyEnumCustom enumId="0:120" name="mood" id="0:44"/>
+        <ViewModelPropertyNumber name="x" id="0:45"/>
+        <ViewModelPropertyNumber name="y" id="0:46"/>
+        <ViewModelPropertyNumber name="size" id="0:47"/>
+        <ViewModelPropertyNumber name="lookX" id="0:48"/>
+        <ViewModelPropertyNumber name="lookY" id="0:49"/>
+        <ViewModelPropertyNumber name="voice" id="0:50"/>
+        <ViewModelPropertyNumber name="hearing" id="0:51"/>
+        <ViewModelPropertyColor name="tint" id="0:52"/>
+        <ViewModelPropertyBoolean name="clear" id="0:53"/>
+        <ViewModelPropertyEnumCustom enumId="0:130" name="phase" id="0:54"/>
+        <ViewModelPropertyViewModel viewModelReferenceId="0:60" name="mouth" id="0:55"/>
+        <ViewModelInstance exports="true" name="Default" id="0:41">
+            <ViewModelInstanceEnum propertyValue="0:101" viewModelPropertyId="0:42"/>
+            <ViewModelInstanceEnum propertyValue="0:111" viewModelPropertyId="0:43"/>
+            <ViewModelInstanceEnum propertyValue="0:121" viewModelPropertyId="0:44"/>
+            <ViewModelInstanceNumber propertyValue="0.5" viewModelPropertyId="0:45"/>
+            <ViewModelInstanceNumber propertyValue="0.5" viewModelPropertyId="0:46"/>
+            <ViewModelInstanceNumber propertyValue="0.75" viewModelPropertyId="0:47"/>
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:48"/>
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:49"/>
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:50"/>
+            <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="0:51"/>
+            <ViewModelInstanceColor propertyValue="00000000" viewModelPropertyId="0:52"/>
+            <ViewModelInstanceBoolean propertyValue="false" viewModelPropertyId="0:53"/>
+            <ViewModelInstanceEnum propertyValue="0:131" viewModelPropertyId="0:54"/>
+            <ViewModelInstanceViewModel propertyValue="0:61" viewModelPropertyId="0:55"/>
+        </ViewModelInstance>
+    </ViewModel>
+</Rive>

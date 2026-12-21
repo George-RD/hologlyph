@@ -4,11 +4,13 @@ struct Glass {
     @location(0) local: vec3<f32>,
     @location(1) world: vec3<f32>,
     @location(2) normal: vec3<f32>,
+    @location(3) shade: vec3<f32>, // open to the sky, sight of the lamp, how far into the lips
 }
 @vertex
-fn vsBody(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>) -> Glass {
+fn vsBody(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @location(2) shade: vec3<f32>) -> Glass {
     var out: Glass;
     out.local = position;
+    out.shade = shade;
     out.world = placed(posed(position));
     out.normal = turned(normal, neck(position.y));
     out.clip = frame.viewProj * vec4<f32>(out.world, 1.0);
@@ -41,11 +43,31 @@ fn fsBody(in: Glass, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
     let sheen = pow(max(dot(n, normalize(light + toEye)), 0.0), 9.0);
     // The rim comes from above and beside, never from under the jaw.
     let fres = pow(1.0 - clamp(facing, 0.0, 1.0), 3.2) * ramp(-0.55, 0.25, n.y);
-    var c = vec3<f32>(0.012, 0.02, 0.036);
-    c += vec3<f32>(0.022, 0.034, 0.058) * wrap * wrap + vec3<f32>(0.030, 0.034, 0.042) * key * key;
-    c += vec3<f32>(0.008, 0.022, 0.045) * fill;
-    c += vec3<f32>(0.045, 0.052, 0.066) * sheen + vec3<f32>(0.22, 0.24, 0.27) * gloss;
-    c += mix(vec3<f32>(0.25, 0.5, 0.95), film(fres * 0.8 + n.y * 0.4 + in.local.x), 0.5) * fres * 0.42;
+    let sky = in.shade.x * in.shade.x;
+    let sun = in.shade.y * in.shade.y;
+    let comb = combed(in.local);
+    let hair = scalp(in.local, comb);
+    var c = vec3<f32>(0.008, 0.014, 0.026) * (0.3 + 0.7 * sky);
+    c += (vec3<f32>(0.020, 0.030, 0.052) * wrap * wrap * sky + vec3<f32>(0.046, 0.050, 0.058) * key * mix(0.08, 1.0, sun)) * (1.0 - hair * 0.8);
+    c += vec3<f32>(0.008, 0.022, 0.045) * fill * sky;
+    c += (vec3<f32>(0.045, 0.052, 0.066) * sheen + vec3<f32>(0.24, 0.26, 0.29) * gloss) * sun * (1.0 - hair * 0.85);
+    // Lips: a deeper glass, and wetter.
+    let red = ramp(0.485, 0.545, in.shade.z);
+    c = mix(c, c * vec3<f32>(0.92, 0.62, 0.72) + vec3<f32>(0.022, 0.010, 0.018) * (0.25 + wrap) * sky, red);
+    c += vec3<f32>(0.26, 0.24, 0.27) * pow(max(dot(n, normalize(light + toEye)), 0.0), 34.0) * red * sun;
+    // Hair: dark, with light running along it in two bands, one white and one
+    // the colour of whatever the head is being.
+    let eyeAt = select(frame.eyeL.xyz, frame.eyeR.xyz, in.local.x > 0.0);
+    let lid = length((in.local.xy - eyeAt.xy) * vec2<f32>(0.8, 1.25));
+    // The socket holds some light, and closes to a lash line at the lid.
+    c += vec3<f32>(0.050, 0.055, 0.080) * ramp(0.10, 0.045, lid) * step(0.1, in.local.z) * (0.35 + 0.65 * wrap);
+    c = mix(c, vec3<f32>(0.004, 0.007, 0.014), 0.92 * brow(in.local));
+    let shift = (comb.y - 0.5) * 0.55 + (comb.z - 0.5) * 0.35;
+    let lamp = normalize(vec3<f32>(-0.45, 0.75, 0.5));
+    let strands = (0.25 + 0.75 * ramp(0.3, 0.8, comb.z)) * (0.35 + 0.65 * ramp(0.25, 0.75, comb.y)) * (0.45 + 0.55 * ramp(0.25, 0.7, comb.x));
+    c += hair * strands * sky * (vec3<f32>(0.62, 0.72, 0.86) * band(n, lamp, toEye, shift) * 0.55
+        + frame.tint.rgb * band(n, lamp, toEye, shift - 0.45) * 0.30 + vec3<f32>(0.016, 0.026, 0.045));
+    c += mix(vec3<f32>(0.25, 0.5, 0.95), film(fres * 0.8 + n.y * 0.4 + in.local.x), 0.5) * fres * 0.42 * (0.25 + 0.75 * sky) * mix(1.0, 0.25 + strands, hair);
     // A rim light from behind on each side, so the head stands off the dark.
     c += frame.tint.rgb * pow(clamp(1.0 - facing, 0.0, 1.0), 5.0) * 0.4 * ramp(-0.55, 0.25, n.y);
     // The voice, travelling out through the glass from the lips.
@@ -128,7 +150,7 @@ fn fsEye(in: Ball) -> @location(0) vec4<f32> {
 struct Arc { @builtin(position) clip: vec4<f32>, @location(0) across: f32, @location(1) power: f32 }
 fn boltPoint(k: f32, fork: f32) -> vec3<f32> {
     let seed = frame.stream.w * 17.0 + fork * 5.0;
-    let top = vec3<f32>(frame.bolt.x * 0.45 + fork * 0.12, 0.95, frame.bolt.z - 0.15);
+    let top = vec3<f32>(mix(frame.placeA.x, frame.bolt.x, 0.45) + fork * 0.12, 0.95, frame.bolt.z - 0.15);
     let foot = frame.bolt.xyz + vec3<f32>(fork * 0.32, fork * fork * 0.45, 0.0);
     var p = mix(top, foot, k);
     var a = 0.17;

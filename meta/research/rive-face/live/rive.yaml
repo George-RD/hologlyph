@@ -1,5 +1,5 @@
-name: face
-main: main
+name: face-live
+main: Main
 scripting: wasm
 artboard:
   width: 1280

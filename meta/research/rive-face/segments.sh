@@ -3,7 +3,7 @@
 # Each part begins where every letter is held to the face, so the joins match.
 out=$1; size=$2; mkdir -p "$out"; rm -f "$out"/f*.png
 part() { # first frame, last frame
-  d=$(mktemp -d); cp face/*.* "$d"; sh parts/build.sh "$d"
+  d=$(mktemp -d); cp film/*.* "$d"; sh parts/build.sh "$d"
   sed -i "s/@input start: f64 = 0;/@input start: f64 = $(python3 -c "print($1/30)");/" "$d/main.as"
   python3 -c "
 print('viewport=$size')

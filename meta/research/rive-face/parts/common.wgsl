@@ -128,6 +128,38 @@ fn voiceAt(distance: f32) -> f32 {
     return mix(a, b, fract(k));
 }
 
+// Combed back from the hairline: long along the comb, fine across it.
+// x: locks, y: strands, z: single hairs.
+fn combed(p: vec3<f32>) -> vec3<f32> {
+    let q = p - vec3<f32>(0.0, 0.15, -0.10);
+    // The angle round the front-to-back axis tells one lock from the next.
+    let a = atan2(q.x, q.y + 0.03) + 0.10 * sin(q.z * 8.0 + q.x * 5.0);
+    return vec3<f32>(noise(vec3<f32>(a * 11.0, q.z * 1.8, 3.0)), noise(vec3<f32>(a * 44.0, q.z * 2.6, 9.0)), noise(vec3<f32>(a * 150.0, q.z * 4.0, 5.0)));
+}
+// Behind the hairline: 0 on the face, 1 over the scalp. The edge is made of
+// strands, not cut with a knife.
+fn scalp(p: vec3<f32>, comb: vec3<f32>) -> f32 {
+    let line = 0.208 + 0.80 * p.z - 0.055 * ramp(0.05, 0.16, abs(p.x));
+    let ragged = (comb.y - 0.5) * 0.05 + (comb.z - 0.5) * 0.03;
+    return ramp(0.0, 0.055, p.y - line + ragged) * ramp(-0.14, 0.02, p.y + ragged);
+}
+// Eyebrows: a tapering arc over each eye, made of the same strands.
+fn brow(p: vec3<f32>) -> f32 {
+    let u = (abs(p.x) - 0.036) / 0.112;   // 0 by the nose, 1 at the tail
+    let arc = 0.2335 + 0.030 * u - 0.028 * u * u * u;
+    let wide = 0.0085 * mix(1.0, 0.35, clamp(u, 0.0, 1.0));
+    let hairs = noise(vec3<f32>(p.x * 420.0 + p.y * 300.0 * sign(p.x), p.y * 90.0, 2.0));
+    let off = abs(p.y - arc) + (hairs - 0.5) * 0.004;
+    return ramp(wide * 1.25, wide * 0.45, off) * ramp(-0.06, 0.10, u) * ramp(1.06, 0.86, u) * ramp(0.05, 0.12, p.z);
+}
+// Light along a hair rather than off a surface: a band that slides as it turns.
+fn band(n: vec3<f32>, toLight: vec3<f32>, toEye: vec3<f32>, shift: f32) -> f32 {
+    let back = vec3<f32>(0.0, 0.25, -1.0);
+    let along = normalize(back - n * dot(back, n) + n * shift);
+    let d = dot(along, normalize(toLight + toEye));
+    return pow(max(1.0 - d * d, 0.0), 22.0);
+}
+
 struct Fullscreen { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> }
 fn fullscreen(vertex: u32) -> Fullscreen {
     var out: Fullscreen;

@@ -7,7 +7,7 @@ date: 2026-12-21
 
 Question: how far can the written head go in Rive as the face of an assistant, one that leaves and arrives as wind, storm and water, and moves from a browser to a phone? Built with the Rive CLI 1.15.0; sources in `meta/research/rive-face/`. It follows `res.rive-spike`.
 
-What was built. One script and four shaders play a 43 second film. 42,000 letters ride 186 rows of text round the head. Their positions and speeds live in textures, and a fragment pass steps the physics once a frame. The film is scripted from cue tables; it is not yet driven by live inputs.
+What was built. One renderer with four shaders, directed either by a 43 second film or by a host. 42,000 letters ride 186 rows of text round the head. Their positions and speeds live in textures, and a fragment pass steps the physics once a frame. The live head is driven entirely through a view model: what to be, where, by which weather, and the mouth.
 
 What proved right:
 
@@ -16,13 +16,20 @@ What proved right:
 - **Turn a storm exactly.** Stepping letters along the tangent at 30 steps a second throws them outwards and the funnel becomes a hollow glass tube. Rotating them about the axis fixes it.
 - **Dark glass under lit letters.** A lightly lit body reads as plaster and drowns the text. Kept nearly black, with the light carried by the letters, the skin reads as writing.
 - **The head can be reshaped after export.** `parts/sculpt.py` bends rest positions, normals and every mouth shape through one map, so the face can change without touching the rig or breaking speech. This one has a finer jaw and nose, larger eyes, fuller lips and a longer neck. The web head is unchanged.
-- **Smaller vowels.** The rig's open vowels are too wide for calm speech; 55 to 66 per cent of the authored weight looks natural. A smile must ease off as the mouth opens, or the corners pull into a grimace.
+- **Wishes, not commands.** The host says how things should be and the head finds its own way there. Nothing needs queueing, a change of mind half way is honoured on landing, and the same few phases cover every pair of states. Properties arrive one at a time, so it waits 40 ms for them to stop changing before it acts.
+- **Weather belongs to a place.** Storm, wind, orb and galaxy are computed relative to where the head stands and at its size, so a small head in a corner has a small storm.
+- **Light worked out once.** Openness to the sky and sight of the key light are ray traced when the head is packed, two bytes a point. That gives the eye sockets, nose, lips and jaw their shadows at no cost per frame, and did more for the face than any reshaping.
+- **Features need edges.** Brows, a hairline and lips drawn in the glass are what make it read as a face rather than a mask. The lip colour inherited from the web head covered only the lower lip and ran on down the chin; that was the blush. The web head still has it.
+- **Pack by structure.** A letter's row and place follow from its index, and a mouth shape moves only some points. With 16 bit numbers that takes the data from 16.1 MB to 4.8 MB, and a frame drawn from either differs by 53 dB PSNR. The CLI reports 5.5 MB for the live build, down from 16.9 MB.
+- **Physics in steps, not frames.** One step a drawn frame leaves the letters behind the head when frames are slow. It now takes up to four, enough down to about 6 frames a second.
+- **Smaller vowels.** The rig's open vowels are too wide for calm speech; about half (0.48 to 0.56) of the authored weight looks natural. A smile must ease off as the mouth opens, or the corners pull into a grimace.
 
-Lip sync here is driven by a synthesised voice (`flite`) whose phoneme times become mouth weights ahead of time. A live voice agent would need the page to work out those weights and send them in, as noted in the spike.
+The live head takes fifteen viseme weights and a loudness from outside, and closes its mouth if they stop. It was tested by streaming a synthesised voice's track (`flite`) into the view model at 30 writes a second. `SpectralLipSync` in `src/speech/spectral.ts` gives weights in the same names from a live voice's spectrum; the two have not been joined up in a page.
 
 Not established:
 
 - Speed on real hardware. Everything ran on software graphics in a container.
 - Any browser or phone. The CLI saves no `.riv` without `rive login`. The browser and phone in the film are drawn by the script.
 - A real handoff between two devices. That needs both to run the head and a host to pass the moment across; the film shows how it should look.
-- File size on a phone: 16.8 MB, of which 12.3 MB is letter data that half floats and fewer shapes would cut.
+- `head-tools.ts` against a real Rive runtime. It was tested against a stand-in port.
+- Changing the words the head is written in while it runs. The web head can; here they are baked in.

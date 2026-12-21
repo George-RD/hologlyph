@@ -2,28 +2,58 @@
 
 Findings: `meta/research/res.rive-face.md`. It follows `rive-spike/`.
 
-The film is one Rive script, `main.as`, with four shaders. Generated files
-(`*.bin`, `atlas.png`, `film.wav`, the joined shaders) are not committed.
+One renderer, `parts/stage.as` with four shaders, and two things that direct it:
 
-To rebuild it (Rive CLI 1.15.0, Linux x64 with libEGL, libGLESv2 and libX11;
-`flite`, Python 3 with numpy, ffmpeg):
+- `live/` is the head as an application would use it. It does nothing on its
+  own but breathe, blink and look about; a host writes to its view model.
+- `film/` is a fixed 43 second film of everything it can do.
 
-1. Make a scratch directory with `v2/` and `face/` in it, and copy in `parts/`,
-   `still.sh` and `segments.sh`. Copy `main.as` and `rive.yaml` into `face/`.
+## Driving the live head
+
+Write to the bound `Head` view model. Say how things should be; the head works
+out how to get there, and a wish made half way through a transition is honoured
+when it lands.
+
+| Property | Values |
+|---|---|
+| `be` | `face`, `wind`, `storm`, `water`, `listen` (an orb), `think` (a galaxy) |
+| `via` | `auto`, `wind`, `storm`, `water`: the weather it travels or arrives by |
+| `x`, `y`, `size` | centre and height as shares of the stage. Small changes slide, large ones travel |
+| `mood` | `calm`, `warm`, `curious`, `serious` |
+| `lookX`, `lookY` | -1 to 1; 0, 0 is the person |
+| `mouth/sil` to `mouth/rr`, `voice` | the fifteen viseme weights and loudness, as often as you have them |
+| `hearing` | 0 to 1, how loud the person is; the orb answers it |
+| `tint` | a colour; transparent leaves it to the weather |
+| `clear` | `true` for no background, over a page |
+| `phase` | read only: `held`, `leaving`, `loose`, `arriving`, `travelling` |
+
+`head-tools.ts` wraps this as tool definitions for an AI, plus `speak()` for a
+voice agent's mouth weights. In a live window,
+`tail -f commands.txt | rive live`, then append lines such as `data be=storm`.
+
+## Rebuilding
+
+Generated files (`*.bin`, `atlas.png`, `film.wav`, the joined shaders) are not
+committed. You need Rive CLI 1.15.0 (Linux x64 with libEGL, libGLESv2 and
+libX11), `flite`, ffmpeg, and Python 3 with numpy, trimesh and embreex.
+
+1. Copy this directory to a scratch directory and make `v2/`, `raw/` and `t/` in it.
 2. Serve the demo: `bunx vite demo --host 127.0.0.1 --port 5173 --strictPort`.
 3. Copy `export-head.mjs` into `tools/smoke/` so Playwright resolves, run
    `bun tools/smoke/<copy>.mjs <scratch>/v2`, then delete the copy.
-4. `python3 voice.py <scratch>/v2` speaks the lines and writes the mouth track
-   (`speech.bin`) and the soundtrack (`film.wav`).
-5. Copy `v2/speech.bin` and `v2/atlas.png` into `face/`.
-6. `python3 parts/sculpt.py v2 face` reshapes the head.
-7. `sh parts/build.sh face` joins the shaders. Then, in `face/`:
-   `rive . --verify`, or `rive .` for a live window.
+4. `python3 voice.py <scratch>/v2` speaks the film's lines and writes the mouth
+   track (`speech.bin`) and the soundtrack (`film.wav`).
+5. Copy `v2/atlas.png` into `parts/` and `v2/speech.bin` into `film/`.
+6. `python3 parts/sculpt.py v2 raw` reshapes the head and bakes its light;
+   `python3 parts/pack.py raw parts/face.bin` packs it.
+7. `sh parts/build.sh live` (or `film`) fills in the project. Then, in that
+   folder, `rive . --verify`, or `rive .` for a live window.
 
-`sh still.sh <seconds> <absolute out.png>` renders one moment.
-`sh segments.sh <absolute out dir> 1920x1080` renders all 1,290 frames in four
-parts at once, each starting where every letter is held to the face.
+`sh still.sh <seconds> <absolute out.png>` renders one moment of the film.
+`sh segments.sh <absolute out dir> 1920x1080` renders all of it in four parts at
+once. `cp scenes/s1.json t/; sh run.sh s1 1280x720 1` plays a list of host
+writes to the live head and saves the frames.
 
-Where to change things: the cues are the tables at the top of `main.as`; the
-shape of the face is `shape()` in `parts/sculpt.py`; the weather is
-`parts/sim.wgsl`; the look is `parts/glyphs.wgsl` and `parts/body.wgsl`.
+Where to change things: how it gets from one state to another is `decide()` in
+`live/main.as`; the shape of the face is `shape()` in `parts/sculpt.py`; the
+weather is `parts/sim.wgsl`; the look is `parts/glyphs.wgsl` and `parts/body.wgsl`.

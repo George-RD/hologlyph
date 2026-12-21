@@ -82,7 +82,7 @@ fn formSeat(kind: f32, i: u32, body: vec3<f32>, t: f32) -> vec3<f32> {
     let to_ = body * frame.placeB.w + frame.placeB.xyz;
     let own = clamp((frame.stream.x * (1.0 + frame.stream.y) - r0 * frame.stream.y), 0.0, 1.0);
     let s = own * own * (3.0 - 2.0 * own);
-    let rise = vec3<f32>(0.0, 0.62, 0.25);
+    let rise = vec3<f32>(0.0, 0.62, 0.25) * frame.form.z * min(distance(frame.placeA.xyz, frame.placeB.xyz) / 1.35, 1.0);
     let line = mix(from_, to_, s) + rise * sin(s * PI);
     let tight = sin(s * PI);
     let mid = mix(frame.placeA.xyz, frame.placeB.xyz, s) + rise * sin(s * PI);
@@ -104,6 +104,9 @@ fn fsSim(in: Fullscreen) -> Step {
     let grain2 = hash(i + 77777u);
     let body = posed(seat.local);
     let home = placed(body);
+    let at0 = mix(frame.placeA, frame.placeB, frame.gate.w);
+    let c = at0.xyz;
+    let size = at0.w;
     let grip = gateOf(seat.local, home, grain, frame.gate.y);
 
     var p = was.xyz;
@@ -121,8 +124,8 @@ fn fsSim(in: Fullscreen) -> Step {
     // the speed that is kept only so that streaks show it.
     let swirling = frame.force.y * (1.0 - grip);
     if (frame.params.w < 0.5) {
-        let o = whirl(p, t - dt, grain2);
-        v -= vec3<f32>(-o.z, 0.0, o.x) * o.y * swirling;
+        let o = whirl((p - c) / size, t - dt, grain2);
+        v -= vec3<f32>(-o.z, 0.0, o.x) * o.y * swirling * size;
     }
 
     // What the air is doing here, and how hard it holds a letter.
@@ -144,15 +147,16 @@ fn fsSim(in: Fullscreen) -> Step {
         let turnR = p.x * 2.3 - t * 2.4 + ribbon * 0.9;
         let middle = vec2<f32>((ribbon - 3.0) * 0.12 + 0.17 * sin(turnR) + 0.10, 0.22 * cos(turnR * 0.9 + ribbon));
         let loose = 0.015 + 0.09 * grain * grain * grain;
-        let gap = middle + (vec2<f32>(hash(i + 31u), hash(i + 32u)) - 0.5) * loose * 2.0 - p.yz;
-        pull += vec3<f32>(0.0, gap) * 34.0 * wind * ramp(-0.35, 0.7, p.x);
+        let gap = middle + (vec2<f32>(hash(i + 31u), hash(i + 32u)) - 0.5) * loose * 2.0 - (p.yz - c.yz) / size;
+        pull += vec3<f32>(0.0, gap) * size * 34.0 * wind * ramp(-0.35, 0.7, (p.x - c.x) / size);
         pull += air * k;
         drag += k;
     }
     if (storm > 0.001) {
-        let h = (p.y + 0.66) / 1.45;
+        let q = (p - c) / size;
+        let h = (q.y + 0.66) / 1.45;
         let up = clamp(h, 0.0, 1.0);
-        let off = p.xz - axisAt(p.y, t);
+        let off = q.xz - axisAt(q.y, t);
         let r = max(length(off), 0.02);
         let out = off / r;
         // Strands wound round the funnel, and letters filling it between them.
@@ -169,9 +173,9 @@ fn fsSim(in: Fullscreen) -> Step {
         let own = pow(grain2, 0.8) * 1.02;
         let climb = fract(own + t * 0.045 * (0.5 + grain));
         air.y = clamp((climb - h) * 3.0, -2.6, 1.7) + sin(t * 2.0 + grain * 40.0) * 0.12;
-        air += eddies(p * 1.9, t * 1.7) * (0.16 + high * 0.25);
+        air += eddies(q * 1.9, t * 1.7) * (0.16 + high * 0.25);
         let k = storm * (4.0 + 5.0 * grain);
-        pull += air * k;
+        pull += air * size * k;
         drag += k;
     }
     if (water > 0.001) {
@@ -194,7 +198,10 @@ fn fsSim(in: Fullscreen) -> Step {
         drag += k * (0.25 + under * 3.4);
     }
     if (form > 0.001) {
-        let goal = mix(formSeat(frame.form.x, i, body, t), formSeat(frame.form.y, i, body, t), ramp(grain * 0.5, 0.5 + grain * 0.5, frame.form.z));
+        var goal = formSeat(frame.form.x, i, body, t);
+        if (frame.form.x < 1.5) {
+            goal = mix(goal, formSeat(frame.form.y, i, body, t), ramp(grain * 0.5, 0.5 + grain * 0.5, frame.form.z)) * size + c;
+        }
         let k = form * (3.0 + 3.0 * grain) * select(1.0, 2.6, frame.form.x > 1.5);
         let want = (goal - p) * 5.5;
         let speed = max(length(want), 1e-4);
@@ -214,11 +221,11 @@ fn fsSim(in: Fullscreen) -> Step {
     v = (v + pull * dt) / (1.0 + drag * dt);
     p += v * dt;
     if (swirling > 0.001) {
-        let o = whirl(p, t, grain2);
+        let o = whirl((p - c) / size, t, grain2);
         let a = o.y * dt * swirling;
         let r = vec2<f32>(o.x * cos(a) - o.z * sin(a), o.x * sin(a) + o.z * cos(a));
-        p += vec3<f32>(r.x - o.x, 0.0, r.y - o.z);
-        v += vec3<f32>(-r.y, 0.0, r.x) * o.y * swirling;
+        p += vec3<f32>(r.x - o.x, 0.0, r.y - o.z) * size;
+        v += vec3<f32>(-r.y, 0.0, r.x) * o.y * swirling * size;
     }
 
     if (grip > 0.985) {
