@@ -126,7 +126,10 @@ export function sliceRows(
         const forwards = sx * dx + sz * dz >= 0;
         const from = forwards ? a : b, to = forwards ? b : a;
         let list = rows.get(row);
-        if (!list) rows.set(row, list = []);
+        if (!list) {
+          list = [];
+          rows.set(row, list);
+        }
         list.push({ source: s, corners: v, from: from.weights, to: to.weights, length, enter: from.edge, leave: to.edge });
       }
     }
