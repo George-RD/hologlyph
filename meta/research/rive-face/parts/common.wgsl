@@ -108,14 +108,40 @@ fn gone(b: vec3<f32>) -> f32 {
 }
 // Features go first and come back last. A face half way to being a storm is a
 // grotesque; a plain form made of light is only on its way somewhere.
-fn features() -> f32 {
-    // Draining takes her from below, so the face has longer.
-    if (frame.gate.x > 1.5 && frame.gate.x < 2.5) { return 1.0 - ramp(0.12, 0.36, frame.warp.x); }
+fn melting() -> bool { return frame.gate.x > 1.5 && frame.gate.x < 2.5; }
+fn features(b: vec3<f32>) -> f32 {
+    // Water takes her a part at a time, and the rest of her is still her.
+    if (melting()) { return ramp(0.62, 0.95, pulled(b)); }
     return 1.0 - ramp(0.06, 0.34, frame.warp.x);
 }
-// How much of the writing lies above this far down the head: fitted to where the
-// letters are, so that a pool ordered by it is evenly written.
-fn share(d: f32) -> f32 { return clamp(d * (0.05 + d * (5.566 + d * (-8.168 + d * 3.579))) / 1.027, 0.0, 1.0); }
+const HOLE: vec3<f32> = vec3<f32>(0.0, -0.46, -0.06);
+const TALL: f32 = 0.97; // from the hole to the crown
+// Where the drain has this point: height above the hole, how much of its width
+// it still has, whether it has yet to go through, and its place in the order.
+fn drain(b: vec3<f32>) -> vec4<f32> {
+    let k = frame.warp.x;
+    let high = b.y - HOLE.y;
+    let place = clamp(high / TALL, 0.0, 1.0);
+    let yet = max(place - k, 0.0) * TALL;
+    let grip = ramp(0.0, 0.22, k);
+    // Falling faster the nearer it is, so the stream is drawn out.
+    let h = yet + grip * 0.11 * (1.0 - exp(-yet / 0.07)) + max(high - TALL, 0.0) * (1.0 - k) + min(high, 0.0) * (1.0 - grip);
+    let width = mix(1.0, ramp(0.02, 0.34, h), grip);
+    return vec4<f32>(h, width, select(0.0, 1.0, place >= k), place);
+}
+fn pulled(b: vec3<f32>) -> f32 {
+    let d = drain(b);
+    // Skin gives way in runs, some well ahead of the rest.
+    let runs = noise(vec3<f32>(b.x * 26.0, b.y * 3.5, b.z * 26.0)) * 0.7 + noise(vec3<f32>(b.x * 70.0, b.y * 9.0, b.z * 70.0)) * 0.3;
+    let whole = ramp(0.02, 0.34, d.x + (runs - 0.5) * 0.22) * d.z;
+    return mix(1.0, whole, ramp(0.0, 0.22, frame.warp.x));
+}
+// How much of the writing lies above this far down: fitted to where the letters
+// are, so that a pool ordered by it is evenly written.
+fn share(x: f32) -> f32 {
+    let d = x * 0.88;
+    return clamp(d * (0.05 + d * (5.566 + d * (-8.168 + d * 3.579))) / 0.934, 0.0, 1.0);
+}
 fn bend(b0: vec3<f32>) -> vec3<f32> {
     let kind = frame.gate.x;
     if (frame.warp.x <= 0.0 && frame.warp.y == 0.0) { return b0; }
@@ -149,51 +175,34 @@ fn bend(b0: vec3<f32>) -> vec3<f32> {
         return vec3<f32>(way * a + across * c, z);
     }
     if (kind < 2.5) {
-        // Water: she drains. The pool opens at the foot of the neck and draws the
-        // rest down through it, and what still stands is pulled longer and
-        // thinner until the last thread goes in. No part passes another: what
-        // went in first is the rim, and the crown is the last of the middle.
-        let down = clamp((0.51 - b.y) / 1.1, 0.0, 1.0);
-        let left = 1.0 - k;                    // how far down she still stands
-        let whole = min(left / 0.845, 1.0);    // 1 until the water reaches the chest
-        let began = ramp(0.0, 0.2, k);
-        let ground = min(0.51 - 1.1 * left, -0.42);
-        let over = max(b.y - 0.51, 0.0);       // dust over her head
-        let off = b.xz + vec2<f32>(0.0, 0.05);
-        let r = max(length(off), 1e-4);
-        // It turns as it goes down, as draining water does, which also winds what
-        // is left of the face into streaks.
-        let turn = 2.6 * ramp(0.16, 0.7, k) * min(down / max(left, 1e-3), 1.0);
-        let ct = cos(turn); let st = sin(turn);
-        let way = vec2<f32>(off.x * ct - off.y * st, off.x * st + off.y * ct) / r;
-        // The foot of the column, and the lip of water that climbs it.
-        let stem = mix(0.012, 0.19, ramp(0.0, 0.8, whole));
-        let lip = 0.12 * began * ramp(0.0, 0.4, left);
-        var y = ground + lip;
-        var q = 0.0;
-        if (down < left) {
-            // Longer as it thins, less what the lip lifts it: she only ever sinks.
-            let h = (1.1 * pow(max(whole, 1e-3), -0.26) - 0.9 * lip / max(left, 0.12)) * (left - down);
-            // Surface tension takes the features off and draws what is left into
-            // a peak: wide at the foot, thinning upwards to a soft point.
-            let c = down / max(left, 1e-3);
-            let peak = stem * (0.72 * pow(c, 0.55) + 0.28 * c * c) * (1.0 + 0.05 * sin(h * 15.0 + t * 6.0));
-            let drop_ = 0.235 * sqrt(1.0 - exp(-down / 0.09));
-            let smoothed = mix(r, drop_, ramp(0.12, 0.34, k));
-            let foot = exp(-h / 0.13) * began;
-            q = mix(mix(smoothed, stem, foot), peak, ramp(0.14, 0.50, k)) + lip * exp(-h / 0.10);
-            y += h;
-        } else {
-            let edge = stem + lip;
-            let ran = sqrt(edge * edge * began + 0.90 * max(share(down) - share(left), 0.0));
-            // It has a wandering edge, as spilt water has.
-            let lobe = 0.80 + 0.45 * noise(vec3<f32>(way * 1.7 + 5.0, t * 0.15));
-            q = mix(r, ran * mix(1.0, lobe, ramp(edge, edge + 0.3, ran)), began);
-            y = mix(b.y, ground + lip * exp(-max(ran - edge, 0.0) / 0.07), began);
+        // Water: pulled through a small hole at the foot of the neck. She slides
+        // down to it as she is; only what is just above the hole feels its pull,
+        // and there it narrows, quickens, turns and breaks into strands.
+        let d = drain(b);
+        let o = b.xz - HOLE.xz;
+        let reach = max(length(o), 1e-5);
+        let bore = 0.036;
+        if (d.z > 0.0) {
+            let loose = 1.0 - d.y;
+            let turn = 1.7 * loose * loose;
+            let ct = cos(turn); let st = sin(turn);
+            let way = vec2<f32>(o.x * ct - o.y * st, o.x * st + o.y * ct) / reach;
+            let strand = noise(vec3<f32>(o / reach * 3.2, d.x * 2.5 + t * 1.6)) + 0.6 * noise(vec3<f32>(o / reach * 8.0, d.x * 5.0 + t * 3.0)) - 0.8;
+            let wide = (reach * d.y + bore * min(reach / 0.15, 1.0) * loose) * (1.0 + 1.3 * strand * loose * (1.0 - 0.6 * loose));
+            return vec3<f32>(way.x * wide + HOLE.x, HOLE.y + d.x, way.y * wide + HOLE.z);
         }
-        q = mix(q, r * mix(2.5, 1.0, whole), ramp(0.0, 0.02, over));
-        let at = way * q - vec2<f32>(0.0, 0.05);
-        return vec3<f32>(at.x, y + over, at.y);
+        // Through it, and out across the water: first in is furthest out.
+        let through = max(share(1.0 - d.w) - share(1.0 - k), 0.0);
+        let a = atan2(o.y, o.x) + 1.7 * exp(-through * 5.0);
+        let way = vec2<f32>(cos(a), sin(a));
+        let lobe = 0.80 + 0.45 * noise(vec3<f32>(way * 1.7 + 5.0, t * 0.15));
+        let ran = sqrt(bore * bore + 0.90 * through);
+        let out = ran * mix(1.0, lobe, ramp(0.05, 0.4, ran));
+        // The water dips where it is drawn.
+        let dip = 0.04 * exp(-(ran - bore) / 0.07) * ramp(1.0, 0.9, k);
+        let pool = vec3<f32>(way.x * out + HOLE.x, -0.42 - dip, way.y * out + HOLE.z);
+        // The hem was never drawn in, so it has to be let down gently.
+        return mix(vec3<f32>(b.x, min(b.y, HOLE.y), b.z), pool, ramp(0.0, 0.22, k));
     }
     if (kind > 3.5) {
         let d = orbWay(b);

@@ -35,8 +35,8 @@ fn vsGlyph(
     // How much it still looks like skin: less and less as the head bends, so by
     // the time it lets go it is weather already.
     let bent = select(0.0, gone(stood(seat.local)), frame.warp.x > 0.0);
-    let plain = features();
-    let look = on * (1.0 - max(ramp(0.35, 0.8, bent), select(0.75 * ramp(0.12, 0.45, frame.warp.x), ramp(0.12, 0.38, frame.warp.x), frame.gate.x > 1.5 && frame.gate.x < 2.5)));
+    let plain = features(stood(seat.local));
+    let look = on * select(1.0 - max(ramp(0.35, 0.8, bent), 0.75 * ramp(0.12, 0.45, frame.warp.x)), plain, melting());
     let v = moving.xyz;
     let speed = length(v);
     let water = frame.force.z * (1.0 - look);

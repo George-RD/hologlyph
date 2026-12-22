@@ -27,17 +27,19 @@ fn fsBody(in: Glass, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
     let away_ = ramp(0.04, 0.16, frame.warp.x);
     let sound = mix(1.0, ramp(3.4, 1.7, drawn) * ramp(0.10, 0.35, in.shade.x) * ramp(0.7, 0.95, length(in.normal)), away_);
     // Water does not tear. What has drained is letters; what still stands is glass.
-    let melting = frame.gate.x > 1.5 && frame.gate.x < 2.5;
+    let melting = melting();
+    let own = stood(in.local);
+    let still = pulled(own);
+    let plain = features(own);
     let held_ = select(gateOf(in.local, in.world, 0.5, frame.gate.z) * sound,
-        frame.gate.z * mix(1.0, max(ramp(0.7, 0.95, length(in.normal)), 1.0 - features())
-            * ramp(0.03, -0.05, (0.51 - in.local.y) / 1.1 - (1.0 - frame.warp.x)), away_), melting);
+frame.gate.z * mix(1.0, ramp(0.7, 0.95, length(in.normal)), away_ * (1.0 - plain)) * ramp(0.45, 0.85, still), melting);
     let hem = ramp(-0.49, -0.33, in.local.y);
     let solid = held_ * frame.counts.w;
     if (solid * hem < 0.06) { discard; }
     let toEye = normalize(frame.camera.xyz - in.world);
     var n = normalize(in.normal);
     // Drawn out, it is a thin sheet with two sides, not a head with an inside.
-    let sheet = frame.warp.x > 0.02 && (length(in.normal) > 0.8 || (melting && features() < 0.5));
+    let sheet = frame.warp.x > 0.02 && length(in.normal) > 0.8;
     let back = sheet && dot(n, toEye) < 0.0;
     if (back) { n = -n; }
     let facing = dot(n, toEye);
@@ -57,7 +59,7 @@ fn fsBody(in: Glass, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
     // The rim comes from above and beside, never from under the jaw.
     let fres = pow(1.0 - clamp(facing, 0.0, 1.0), 3.2) * ramp(-0.55, 0.25, n.y);
     // A drop has no hollows for shadow to sit in.
-    let bare = select(0.0, 1.0 - features(), melting);
+    let bare = select(0.0, 1.0 - plain, melting);
     let sky = mix(in.shade.x * in.shade.x, 1.0, bare);
     let sun = mix(in.shade.y * in.shade.y, 1.0, bare);
     let comb = combed(in.local);
@@ -67,7 +69,6 @@ fn fsBody(in: Glass, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
     c += vec3<f32>(0.008, 0.022, 0.045) * fill * sky;
     c += (vec3<f32>(0.045, 0.052, 0.066) * sheen + vec3<f32>(0.24, 0.26, 0.29) * gloss) * (1.0 - bare) * sun * (1.0 - hair * 0.85);
     // Lips: a deeper glass, and wetter.
-    let plain = features();
     let red = ramp(0.485, 0.545, in.shade.z) * plain;
     c = mix(c, c * vec3<f32>(0.92, 0.62, 0.72) + vec3<f32>(0.022, 0.010, 0.018) * (0.25 + wrap) * sky, red);
     c += vec3<f32>(0.26, 0.24, 0.27) * pow(max(dot(n, normalize(light + toEye)), 0.0), 34.0) * red * sun;
@@ -99,7 +100,7 @@ fn fsBody(in: Glass, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
     let inside = ramp(0.8, 0.5, length(in.normal)) * (1.0 - bare);
     c = mix(c, vec3<f32>(0.006, 0.010, 0.020) + frame.tint.rgb * (0.006 + frame.sea.z * 0.03) * ramp(-0.09, -0.01, in.local.y), inside);
     // It gives its light up to the letters as it goes.
-    c *= (1.0 - 0.7 * ramp(0.12, 0.7, frame.warp.x)) * select(1.0, 0.35, back);
+    c *= (1.0 - 0.7 * select(ramp(0.12, 0.7, frame.warp.x), 1.0 - plain, melting)) * select(1.0, 0.35, back);
     let burn = solid * (1.0 - solid) * 4.0;
     c += frame.tint.rgb * burn * 0.10;
     let a = ramp(0.06, 0.6, solid) * hem;
