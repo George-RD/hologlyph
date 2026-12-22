@@ -26,7 +26,10 @@ fn fsBody(in: Glass, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
     let drawn = length(fwidth(in.world)) / max(length(fwidth(in.local)) * placeScale(), 1e-7);
     let away_ = ramp(0.04, 0.16, frame.warp.x);
     let sound = mix(1.0, ramp(3.4, 1.7, drawn) * ramp(0.10, 0.35, in.shade.x) * ramp(0.7, 0.95, length(in.normal)), away_);
-    let held_ = gateOf(in.local, in.world, 0.5, frame.gate.z) * sound;
+    // Water does not tear. The skin of a melting head clears all over at once.
+    let melting = frame.gate.x > 1.5 && frame.gate.x < 2.5;
+    let held_ = select(gateOf(in.local, in.world, 0.5, frame.gate.z) * sound,
+        frame.gate.z * mix(1.0, ramp(0.7, 0.95, length(in.normal)), away_), melting);
     let hem = ramp(-0.49, -0.33, in.local.y);
     let solid = held_ * frame.counts.w;
     if (solid * hem < 0.06) { discard; }
@@ -52,14 +55,16 @@ fn fsBody(in: Glass, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
     let sheen = pow(max(dot(n, normalize(light + toEye)), 0.0), 9.0);
     // The rim comes from above and beside, never from under the jaw.
     let fres = pow(1.0 - clamp(facing, 0.0, 1.0), 3.2) * ramp(-0.55, 0.25, n.y);
-    let sky = in.shade.x * in.shade.x;
-    let sun = in.shade.y * in.shade.y;
+    // A drop has no hollows for shadow to sit in.
+    let bare = select(0.0, 1.0 - features(), melting);
+    let sky = mix(in.shade.x * in.shade.x, 1.0, bare);
+    let sun = mix(in.shade.y * in.shade.y, 1.0, bare);
     let comb = combed(in.local);
     let hair = scalp(in.local, comb);
     var c = vec3<f32>(0.008, 0.014, 0.026) * (0.3 + 0.7 * sky);
     c += (vec3<f32>(0.020, 0.030, 0.052) * wrap * wrap * sky + vec3<f32>(0.046, 0.050, 0.058) * key * mix(0.08, 1.0, sun)) * (1.0 - hair * 0.8);
     c += vec3<f32>(0.008, 0.022, 0.045) * fill * sky;
-    c += (vec3<f32>(0.045, 0.052, 0.066) * sheen + vec3<f32>(0.24, 0.26, 0.29) * gloss) * sun * (1.0 - hair * 0.85);
+    c += (vec3<f32>(0.045, 0.052, 0.066) * sheen + vec3<f32>(0.24, 0.26, 0.29) * gloss) * (1.0 - bare) * sun * (1.0 - hair * 0.85);
     // Lips: a deeper glass, and wetter.
     let plain = features();
     let red = ramp(0.485, 0.545, in.shade.z) * plain;

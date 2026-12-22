@@ -109,6 +109,9 @@ fn gone(b: vec3<f32>) -> f32 {
 // Features go first and come back last. A face half way to being a storm is a
 // grotesque; a plain form made of light is only on its way somewhere.
 fn features() -> f32 { return 1.0 - ramp(0.06, 0.34, frame.warp.x); }
+// How much of the writing lies above this far down the head: fitted to where the
+// letters are, so that a pool ordered by it is evenly written.
+fn share(d: f32) -> f32 { return clamp(d * (0.05 + d * (5.566 + d * (-8.168 + d * 3.579))) / 1.027, 0.0, 1.0); }
 fn bend(b0: vec3<f32>) -> vec3<f32> {
     let kind = frame.gate.x;
     if (frame.warp.x <= 0.0 && frame.warp.y == 0.0) { return b0; }
@@ -142,13 +145,25 @@ fn bend(b0: vec3<f32>) -> vec3<f32> {
         return vec3<f32>(way * a + across * c, z);
     }
     if (kind < 2.5) {
-        // Water: it runs down itself and spreads where it lands.
-        let lane = noise(vec3<f32>(b.x * 7.0, 1.0, b.z * 7.0));
-        // Some lanes run ahead of others, but nothing passes what is below it.
-        let sag = pow(k, 1.12 - 0.26 * lane);
-        let y = mix(b.y, -0.42 + 0.05 * (b.y + 0.42), sag);
-        let wide = 1.0 + 2.6 * sag * sag * ramp(0.25, -0.42, y) * (0.55 + 0.8 * lane);
-        return vec3<f32>(b.x * wide, y, b.z * wide);
+        // Water: all of it sinks into one pool. Height becomes distance from the
+        // middle, crown at the centre and shoulders at the rim, so the head and
+        // the shoulders cannot each make a pool of their own.
+        let down = clamp((0.51 - b.y) / 1.1, 0.0, 1.0);
+        // The face runs down over the neck, so the slope is written all the way.
+        let dust = ramp(0.505, 0.53, b.y); // over her head, and no part of it
+        let sunk = mix(b.y, 0.51 - 1.1 * share(down) + max(b.y - 0.51, 0.0), ramp(0.05, 0.6, k));
+        let y = mix(sunk, -0.42 + 0.03 * (1.0 - down) * (1.0 - down), k);
+        let off = b.xz + vec2<f32>(0.0, 0.05);
+        let r = max(length(off), 1e-4);
+        let way = off / r;
+        // It has a wandering edge, as spilt water has.
+        let lobe = 0.80 + 0.45 * noise(vec3<f32>(way * 1.7 + 5.0, t * 0.15));
+        // The face smooths into a drop before it spreads: water has no nose, and
+        // no crease under the jaw. What is nearest the ground runs first.
+        let slump = mix(r, 0.40 * pow(clamp((0.51 - sunk) / 1.1, 0.0, 1.0), 0.42), ramp(0.02, 0.36, k) * (1.0 - dust));
+        let run = k * ramp(0.28, -0.34, y);
+        let q = way * mix(slump, mix(0.95 * sqrt(share(down)) * lobe, r * 2.5, dust), run) - vec2<f32>(0.0, 0.05);
+        return vec3<f32>(q.x, y, q.y);
     }
     if (kind > 3.5) {
         let d = orbWay(b);
@@ -192,9 +207,9 @@ fn frontKey(local: vec3<f32>, grain: f32) -> f32 {
         return clamp(clamp(dot(local.xy, frame.warp.zw) / 0.74 + 0.5, 0.0, 1.0) * 0.4 + strip * 0.45 + grain * 0.15, 0.0, 1.0);
     }
     if (kind > 3.5) { return n; }
-    // water: runs down in lanes
+    // Water: the rim of the pool runs off first, and gathers in last.
     let lane = noise(vec3<f32>(local.x * 19.0, local.y * 1.6, local.z * 19.0));
-    return up * 0.62 + lane * 0.3 + grain * 0.08;
+    return (1.0 - up) * 0.25 + lane * 0.45 + grain * 0.3;
 }
 fn held(hold: f32, key: f32, soft: f32) -> f32 {
     return ramp(0.0, soft, hold * (1.0 + soft) - key);
