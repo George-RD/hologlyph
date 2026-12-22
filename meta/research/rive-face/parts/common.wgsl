@@ -128,26 +128,26 @@ fn voiceAt(distance: f32) -> f32 {
     return mix(a, b, fract(k));
 }
 
-// Combed back from the hairline: long along the comb, fine across it.
-// x: locks, y: strands, z: single hairs.
+// Hair cropped to a few millimetres: x patches, y grain, z single hairs, each
+// lying back from the brow.
 fn combed(p: vec3<f32>) -> vec3<f32> {
     let q = p - vec3<f32>(0.0, 0.15, -0.10);
-    // The angle round the front-to-back axis tells one lock from the next.
-    let a = atan2(q.x, q.y + 0.03) + 0.10 * sin(q.z * 8.0 + q.x * 5.0);
-    return vec3<f32>(noise(vec3<f32>(a * 11.0, q.z * 1.8, 3.0)), noise(vec3<f32>(a * 44.0, q.z * 2.6, 9.0)), noise(vec3<f32>(a * 150.0, q.z * 4.0, 5.0)));
+    let a = atan2(q.x, q.y + 0.03);
+    return vec3<f32>(noise(p * 22.0), noise(vec3<f32>(a * 70.0, q.z * 40.0, q.y * 30.0)), noise(vec3<f32>(a * 190.0, q.z * 75.0, q.y * 60.0)));
 }
-// Behind the hairline: 0 on the face, 1 over the scalp. The edge is made of
-// strands, not cut with a knife.
+// Behind the hairline: 0 on the face, 1 over the scalp. It thins out rather
+// than stopping.
 fn scalp(p: vec3<f32>, comb: vec3<f32>) -> f32 {
-    let line = 0.208 + 0.80 * p.z - 0.055 * ramp(0.05, 0.16, abs(p.x));
-    let ragged = (comb.y - 0.5) * 0.05 + (comb.z - 0.5) * 0.03;
-    return ramp(0.0, 0.055, p.y - line + ragged) * ramp(-0.14, 0.02, p.y + ragged);
+    let x = abs(p.x);
+    let line = 0.196 + 0.80 * p.z - 0.075 * ramp(0.07, 0.17, x);
+    let ragged = (comb.y - 0.5) * 0.045 + (comb.z - 0.5) * 0.035;
+    return ramp(-0.005, 0.060, p.y - line + ragged) * ramp(-0.02, 0.10, p.y + ragged);
 }
 // Eyebrows: a tapering arc over each eye, made of the same strands.
 fn brow(p: vec3<f32>) -> f32 {
     let u = (abs(p.x) - 0.036) / 0.112;   // 0 by the nose, 1 at the tail
-    let arc = 0.2335 + 0.030 * u - 0.028 * u * u * u;
-    let wide = 0.0085 * mix(1.0, 0.35, clamp(u, 0.0, 1.0));
+    let arc = 0.2275 + 0.024 * u - 0.012 * u * u * u;
+    let wide = 0.0105 * mix(1.0, 0.40, clamp(u, 0.0, 1.0));
     let hairs = noise(vec3<f32>(p.x * 420.0 + p.y * 300.0 * sign(p.x), p.y * 90.0, 2.0));
     let off = abs(p.y - arc) + (hairs - 0.5) * 0.004;
     return ramp(wide * 1.25, wide * 0.45, off) * ramp(-0.06, 0.10, u) * ramp(1.06, 0.86, u) * ramp(0.05, 0.12, p.z);

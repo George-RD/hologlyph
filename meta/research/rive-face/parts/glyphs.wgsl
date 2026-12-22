@@ -49,7 +49,7 @@ fn vsGlyph(
     let relief = seat.relief * seat.relief;
     let accent = clamp(seat.tone - 1.0, 0.0, 1.0);
     let presence = clamp(seat.tone, 0.0, 1.0);
-    let mouth = vec3<f32>(0.0, -0.045, 0.29);
+    let mouth = vec3<f32>(0.0, -0.025, 0.29);
     let away = distance(seat.local, mouth);
     let eyeAt = select(frame.eyeL.xyz, frame.eyeR.xyz, seat.local.x > 0.0);
     // Finer writing on the lids, which would otherwise hang over the eye.
@@ -72,7 +72,7 @@ fn vsGlyph(
     let strand = ramp(0.45, 0.85, comb.y * 0.6 + comb.x * 0.4);
     skin = mix(skin, cool * 0.05 + (pearl * lit * 0.8 + frame.tint.rgb * 0.10) * (0.12 + strand) * (0.4 + 0.6 * seat.open), hair);
     // Brows are drawn in the glass; the words over them step back.
-    skin *= 1.0 - 0.88 * brow(seat.local);
+    skin *= 1.0 - 0.95 * max(brow(seat.local + vec3<f32>(0.0, 0.0035, 0.0)), brow(seat.local - vec3<f32>(0.0, 0.0035, 0.0)));
     // Light gathers in the socket rather than leaving a hole.
     let socket = ramp(0.095, 0.045, lid) * step(0.1, seat.local.z);
     skin += vec3<f32>(0.50, 0.50, 0.62) * socket * (0.10 + 0.16 * key) * relief;
@@ -83,7 +83,7 @@ fn vsGlyph(
     let hem = ramp(-0.5, -0.3, seat.local.y + (grain - 0.5) * 0.12);
     var skinCover = ramp(0.02, 0.3, facing) * presence * hem;
     // Nostrils are holes; nothing is written across them.
-    skinCover *= ramp(0.012, 0.030, distance(vec3<f32>(abs(seat.local.x), seat.local.yz), vec3<f32>(0.015, 0.058, 0.295)));
+    skinCover *= ramp(0.012, 0.030, distance(vec3<f32>(abs(seat.local.x), seat.local.yz), vec3<f32>(0.015, 0.069, 0.295)));
     if (isEye) {
         skinCover = presence * 0.55 * hash(instance + 41u);
         skin = frame.tint.rgb * 0.55 + vec3<f32>(0.16, 0.2, 0.26);

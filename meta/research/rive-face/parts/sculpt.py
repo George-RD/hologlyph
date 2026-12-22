@@ -13,9 +13,9 @@ def ss(a, b, x):
     return t * t * (3 - 2 * t)
 def bump(x, c, w): return np.exp(-((x - c) / w) ** 2)
 
-EYE = np.array([.0915, .1779, .1837]); EYE_R = .04442; EYE_BIG = 1.2
-WIDTH = np.array([(-.52, .84), (-.40, .84), (-.32, .80), (-.25, .76), (-.20, .77), (-.165, .73), (-.12, .80), (-.07, .875), (-.02, .90),
-                  (.04, .945), (.10, .985), (.16, .975), (.22, .97), (.30, .97), (.40, .97), (.52, .97)])
+EYE = np.array([.0915, .1779, .1837]); EYE_R = .04442; EYE_BIG = 1.28
+WIDTH = np.array([(-.52, .84), (-.40, .84), (-.32, .78), (-.25, .73), (-.20, .75), (-.165, .74), (-.12, .87), (-.07, .935), (-.02, .935),
+                  (.04, .965), (.10, 1.015), (.16, .995), (.22, .97), (.30, .97), (.40, .97), (.52, .97)])
 ys = np.linspace(-.6, .6, 1201); k = np.interp(ys, WIDTH[:, 0], WIDTH[:, 1])
 g = np.exp(-(np.linspace(-.06, .06, 121) / .022) ** 2); k = np.convolve(np.pad(k, 60, 'edge'), g / g.sum(), 'valid')
 
@@ -41,7 +41,7 @@ def shape(p, eyes=True):
     zz += .007 * bump(y, .212, .022) * ss(.17, .1, ax) * front
     # Lips: fuller, a little further forward, their width kept from the taper.
     lips = ss(.115, .06, ax) * bump(y, -.030, .042) * ss(.15, .22, z)
-    ax2 *= 1 + .07 * lips
+    ax2 *= 1 - .01 * lips
     yy += (y + .030) * np.where(y > -.030, .62, .34) * lips
     # A dip in the middle of the upper lip, and a shadow under the lower one.
     zz -= .0035 * bump(y, .004, .009) * bump(ax, 0, .008) * front
@@ -55,9 +55,13 @@ def shape(p, eyes=True):
     hollow = bump(y, .005, .040) * bump(ax, .135, .036) * ss(-.02, .12, z)
     ax2 -= .006 * hollow
     zz -= .004 * hollow
-    # Chin: small, and forward.
-    zz += .008 * bump(y, -.135, .035) * ss(.07, .02, ax) * front
-    yy += .010 * ss(-.09, -.16, y) * ss(.05, .2, z)
+    # Jaw: keeps its width past the mouth, then turns a clear corner.
+    corner = bump(y, -.085, .040) * ss(.07, .125, ax) * ss(-.10, .0, z) * ss(.24, .12, z)
+    ax2 += .008 * corner
+    yy -= .003 * corner
+    # Chin: small, a little flat, and forward.
+    zz += .007 * bump(y, -.135, .035) * ss(.07, .02, ax) * front
+    yy += .004 * ss(-.12, -.16, y) * ss(.035, .0, ax) * ss(.05, .2, z)
     # Crown: a longer line, swept back.
     up = ss(.27, .5, y)
     zz -= .035 * up + .012 * ss(-.05, -.3, z) * ss(.0, .25, y)
@@ -66,12 +70,14 @@ def shape(p, eyes=True):
     neck = ss(-.36, -.27, y) * ss(-.12, -.19, y) * ss(.17, .08, z)
     zz = zz + (-.075 - zz) * .20 * neck
     yy -= .045 * ss(-.2, -.34, y) + .07 * ss(.12, .36, ax) * ss(-.24, -.36, y)
-    # Hair has body: swept back off the brow, close at the sides.
+    # Hair cropped close: barely proud of the skull.
     line = .200 + .80 * z - .055 * ss(.05, .16, ax)
     hair = ss(-.005, .075, y - line) * ss(-.12, .04, y)
-    lift = hair * (.016 + .026 * ss(.2, .42, y))
+    lift = hair * .006
     out = np.stack([ax2, yy - .16, zz + .05], 1); out /= np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-6)
-    ax2 = ax2 + out[:, 0] * lift * .6; yy = yy + out[:, 1] * lift; zz = zz + out[:, 2] * lift * .9 - .012 * hair * ss(.3, .45, y)
+    ax2 = ax2 + out[:, 0] * lift * .6; yy = yy + out[:, 1] * lift; zz = zz + out[:, 2] * lift * .9
+    # A shorter lower face, taken back again down the neck.
+    yy += .092 * np.clip(.1779 - y, 0, .343) * ss(-.46, -.20, y)
     q = np.stack([side * ax2, yy, zz], 1)
     if eyes:
         # Round each eye the map is a plain enlargement, so lids and ball agree.
@@ -92,6 +98,26 @@ def lips_at(p):
     low = seam - .032 * np.maximum(1 - u ** 2.3, 0) + .02 * np.maximum(u - 1, 0)
     return np.where(z > .15, np.minimum(top - y, y - low), -1.)
 
+def lashes_at(p, mesh):
+    """1 on the edge of the lids, falling away from it: seen from the front, how
+    near a point is to the opening the eye looks out of. Fainter underneath."""
+    g = np.linspace(-.075, .075, 221); gx, gy = np.meshgrid(g, g * .6, indexing='ij')
+    o = np.stack([EYE[0] + gx.ravel(), EYE[1] + gy.ravel(), np.full(gx.size, .6)], 1)
+    at, ray, _ = mesh.ray.intersects_location(o, np.tile([0., 0, -1], (len(o), 1)), multiple_hits=False)
+    z = np.full(len(o), -1.); z[ray] = at[:, 2]
+    r2 = EYE_R ** 2 - (o[:, 0] - EYE[0]) ** 2 - (o[:, 1] - EYE[1]) ** 2
+    open_ = (r2 > 0) & (z < EYE[2] + np.sqrt(np.maximum(r2, 0)))
+    hole = o[open_][:, :2]; mid = np.array([hole[:, 0].mean(), hole[:, 1].mean()])
+    x, y = np.abs(p[:, 0]), p[:, 1]
+    near = np.flatnonzero((np.abs(x - EYE[0]) < .09) & (np.abs(y - EYE[1]) < .06) & (p[:, 2] > .1))
+    d = np.full(len(p), 1.)
+    for i in near: d[i] = np.sqrt(((hole - [x[i], y[i]]) ** 2).sum(1).min())
+    # The corners tilt, so above and below are judged from the line between them.
+    left, right = hole[hole[:, 0].argmin()], hole[hole[:, 0].argmax()]
+    line = left[1] + (right[1] - left[1]) * (x - left[0]) / (right[0] - left[0])
+    print('eye opening', left.round(4), right.round(4), 'height', np.ptp(hole[:, 1]).round(4))
+    return np.clip(1 - d * np.where(y > line - .002, 1., 2.) / .03, 0, 1)
+
 def frame(p):
     """How the map turns normals here: the inverse transpose of its gradient."""
     e = 1e-4; J = np.zeros((len(p), 3, 3))
@@ -103,7 +129,10 @@ def turn(N, n): return np.einsum('nij,nj->ni', N, n)
 
 h = np.fromfile(src + '/head.bin', '<f4'); n, shapes = int(h[0]), int(h[2])
 rest = h[16:16 + n * 8].reshape(n, 8); p0 = rest[:, :3].astype(np.float64).copy(); p1 = shape(p0)
-size = np.linalg.norm(rest[:, 4:7], axis=1, keepdims=True); m = turn(frame(p0), rest[:, 4:7].astype(np.float64))
+b = np.fromfile(src + '/skin.bin', '<f4'); v, count = int(b[0]), int(b[1])
+face = trimesh.Trimesh(b[4:4 + v * 6].reshape(v, 6)[:, :3].astype(np.float64), b[-count:].astype(int).reshape(-1, 3), process=False)
+# Words fade out towards the lashes.
+size = np.linalg.norm(rest[:, 4:7], axis=1, keepdims=True) * (1 - .75 * ss(.55, .9, lashes_at(p0, face)))[:, None]; m = turn(frame(p0), rest[:, 4:7].astype(np.float64))
 skin = int(h[1]); rest[:skin, 3] = np.minimum(rest[:skin, 3], 1) + ss(-.001, .003, lips_at(p0[:skin])) * (rest[:skin, 3] > .5)
 rest[:, 4:7] = m / np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-9) * size; rest[:, :3] = p1
 d = h[16 + n * 8:16 + n * 8 + shapes * n * 3].reshape(shapes, n, 3)
@@ -111,7 +140,6 @@ for s in range(shapes): d[s] = shape(p0 + d[s]) - p1
 c = shape(EYE[None], False)[0]; c[2] -= .0045
 h[4:12] = [-c[0], c[1], c[2], EYE_R * EYE_BIG, c[0], c[1], c[2], EYE_R * EYE_BIG]
 
-b = np.fromfile(src + '/skin.bin', '<f4'); v, count = int(b[0]), int(b[1])
 r = b[4:4 + v * 6].reshape(v, 6); p0 = r[:, :3].astype(np.float64).copy()
 tri = b[-count:].astype(int).reshape(-1, 3)
 # Which of the skin is inside the mouth: whatever has lips in front of it.
@@ -126,6 +154,7 @@ for i in where:
     hit = (u >= 0) & (w >= 0) & (t >= 0); zz = u * A[:, 2] + w * B[:, 2] + t * C[:, 2]
     if (hit & (zz > z + .006)).any(): inside[i] = 1
 red = np.clip(lips_at(p0) / .04 + .5, 0, 1)   # sharp once interpolated: a distance, not a mask
+lash = lashes_at(p0, face)
 N = frame(p0); p1 = shape(p0); m = turn(N, r[:, 3:].astype(np.float64)); l = np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-9)
 # A short normal marks the inside of the mouth for the shader.
 mark = np.where(inside > 0, .4, 1.)[:, None]
@@ -157,7 +186,7 @@ def light(points, normals):
     unit = normals / np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-9)
     ao = visible(points, unit, around(np.array([0., 0, 1]), 2., 160)); key = visible(points, unit, around(KEY, .07, 48))
     return np.round(ao, 3), np.round(key, 3)
-ao, key = light(p1, r[:, 3:].astype(np.float64)); np.stack([ao, key, red], 1).astype('<f4').tofile(out + '/shade.bin')
+ao, key = light(p1, r[:, 3:].astype(np.float64)); np.stack([ao, key, red, lash], 1).astype('<f4').tofile(out + '/shade.bin')
 ao, key = light(rest[:, :3].astype(np.float64), rest[:, 4:7].astype(np.float64))
 rest[:, 7] = np.round(ao * 1000) + key * .999          # two numbers in one
 h.tofile(out + '/head.bin')

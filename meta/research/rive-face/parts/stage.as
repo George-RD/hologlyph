@@ -268,9 +268,9 @@ export class Stage extends Layout {
         for (let i = 0; i < size; i++) this.meshRest[i] = <f32>mesh[i] * unit;
         this.meshLive = new Float32Array(size);
         this.meshLive.set(this.meshRest);
-        let shadeBytes = Uint8Array.wrap(bytes, at, this.vertices * 3);
-        at = padded(at + this.vertices * 3);
-        let shade = new Float32Array(this.vertices * 3);
+        let shadeBytes = Uint8Array.wrap(bytes, at, this.vertices * 4);
+        at = padded(at + this.vertices * 4);
+        let shade = new Float32Array(this.vertices * 4);
         for (let i = 0; i < shade.length; i++) shade[i] = <f32>shadeBytes[i] / 255;
         let corners = Uint16Array.wrap(bytes, at, this.indices);
         at = padded(at + this.indices * 2);
@@ -291,7 +291,7 @@ export class Stage extends Layout {
         }
 
         this.meshBuffer = new GPUBuffer(BufferUsage.vertex, <u32>(size * 4), this.meshLive.buffer);
-        this.shadeBuffer = new GPUBuffer(BufferUsage.vertex, <u32>(this.vertices * 12), shade.buffer, true);
+        this.shadeBuffer = new GPUBuffer(BufferUsage.vertex, <u32>(this.vertices * 16), shade.buffer, true);
         this.indexBuffer = new GPUBuffer(BufferUsage.index, <u32>(this.indices * 4), index.buffer, true);
         this.glyphBuffer = new GPUBuffer(BufferUsage.vertex, <u32>(n * 32), instances.buffer, true);
         this.ubo = new GPUBuffer(BufferUsage.uniform, <u32>(UBO_FLOATS * 4));
@@ -331,8 +331,8 @@ export class Stage extends Layout {
         meshLayout.attributes = [new GPUVertexAttribute(VertexFormat.float3, 0, 0), new GPUVertexAttribute(VertexFormat.float3, 1, 12)];
 
         let shadeLayout = new GPUVertexBufferLayout();
-        shadeLayout.stride = 12;
-        shadeLayout.attributes = [new GPUVertexAttribute(VertexFormat.float3, 2, 0)];
+        shadeLayout.stride = 16;
+        shadeLayout.attributes = [new GPUVertexAttribute(VertexFormat.float4, 2, 0)];
 
         this.simPipe = this.pipe(sim, "vsSim", "fsSim", f32x4, 0, 0, []);
         this.glyphPipe = this.pipe(glyphs, "vsGlyph", "fsGlyph", HDR, 1, 1, [glyphLayout]);

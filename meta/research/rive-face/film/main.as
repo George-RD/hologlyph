@@ -20,7 +20,7 @@ const HEAD_Y: StaticArray<f32> = [1.6, -1.12, 5.1, 0, 29.6, 0, 29.65, -1.12, 30.
 const SEA_Y: StaticArray<f32> = [4.5, -0.42, 5.7, -1.0, 26.7, -1.0, 28, -0.42, 32.7, -0.42, 33.8, -1.0];
 const WATER: StaticArray<f32> = [5.6, 1, 5.9, 0, 26.7, 0, 27.2, 1, 33.8, 1, 34, 0];
 const HOLD: StaticArray<f32> = [0.5, 0, 0.6, 1, 9.0, 1, 10.9, 0, 20.9, 0, 22.5, 1, 27.2, 1, 29.3, 0, 30, 0, 30.1, 1, 36.3, 1, 37.4, 0, 37.7, 0, 38.6, 1];
-const BODY: StaticArray<f32> = [0.5, 0, 0.6, 1, 9.0, 1, 10.7, 0, 21.8, 0, 23.1, 1, 27.2, 1, 29.1, 0, 30, 0, 30.1, 1, 36.2, 1, 37.1, 0, 38.1, 0, 38.9, 1];
+const BODY: StaticArray<f32> = [0.5, 0, 0.6, 1, 9.0, 1, 10.7, 0, 21.2, 0, 22.5, 1, 27.2, 1, 29.1, 0, 30, 0, 30.1, 1, 36.2, 1, 37.1, 0, 37.8, 0, 38.7, 1];
 const BLOW: StaticArray<f32> = [8.8, 0, 9.3, 1, 11.4, 1, 12.6, 0, 36.2, 0];
 const WHIRL: StaticArray<f32> = [17.6, 0, 18.6, 1, 21.4, 1, 23, 0];
 const SHAPE: StaticArray<f32> = [11.2, 0, 12.7, 1, 17.4, 1, 18.4, 0, 36.2, 0, 36.4, 1, 38.6, 1, 39, 0];
@@ -65,7 +65,7 @@ export class Main extends Stage {
         let w = this.weights;
         w.fill(0);
         let i = <i32>(t * 60);
-        if (i >= 0 && i * 16 + 15 < this.speech.length) for (let k = 0; k < 15; k++) w[k] = this.speech[i * 16 + k] * <f32>(k == 1 ? 0.55 : k < 6 ? 0.66 : 1);
+        if (i >= 0 && i * 16 + 15 < this.speech.length) for (let k = 0; k < 15; k++) w[k] = this.speech[i * 16 + k] * <f32>(k == 1 ? 0.48 : k < 6 ? 0.56 : k == 7 ? 0.6 : 0.9);
         let voice = this.energy(t);
         this.nod += (voice - this.nod) * (1 - Mathf.exp(-dt * 7));
 
@@ -76,7 +76,7 @@ export class Main extends Stage {
             if (d > 0 && d < 0.24) shut = Mathf.max(shut, d < 0.08 ? d / 0.08 : 1 - (d - 0.08) / 0.16);
         }
         // At rest the lids sit a little down; wide eyes stare.
-        w[BLINK] = Mathf.max(shut, 0.16 - w[BROWS] * 0.1);
+        w[BLINK] = Mathf.max(shut * 0.8, 0.06 - w[BROWS] * 0.1);
         // A smile pulls the corners out, so it eases off while the mouth is open.
         let open = Mathf.min(1, w[1] + w[2] + w[3] + w[4] + w[5]);
         w[SMILE] = track(t, [5.0, 0.0, 5.5, 0.34, 6.3, 0.12, 8, 0.15, 8.9, 0.3, 23.2, 0.05, 25, 0.12, 27, 0.25, 33.2, 0.05, 34, 0.2, 38.6, 0.1, 40.1, 0.25, 40.9, 0.5]) * (1 - Mathf.min(1, open * 1.6));

@@ -255,12 +255,12 @@ export class Main extends Stage {
                 }
             } else {
                 this.hold = ease(0, 1.6, s);
-                this.body = ease(0.9, 2.2, s);
+                this.body = ease(0.3, 1.6, s);
                 if (s > 2.25) this.enter(HELD);
             }
         } else {
             this.hold = s < 1.35 ? 1 - ease(0.05, 1.15, s) : ease(1.45, 2.4, s);
-            this.body = s < 1.35 ? 1 - ease(0, 0.95, s) : ease(1.85, 2.65, s);
+            this.body = s < 1.35 ? 1 - ease(0, 0.95, s) : ease(1.55, 2.4, s);
             if (s > 2.7) {
                 this.hereX = this.thereX;
                 this.hereY = this.thereY;
@@ -310,7 +310,7 @@ export class Main extends Stage {
         w.fill(0);
         let quick = 1 - Mathf.exp(-dt * 30);
         for (let i = 0; i < 15; i++) {
-            let to = talking ? Mathf.min(1, Mathf.max(0, this.num(this.mouth[i], 0))) * <f32>(i == 1 ? 0.48 : i > 1 && i < 6 ? 0.56 : 1) : 0;
+            let to = talking ? Mathf.min(1, Mathf.max(0, this.num(this.mouth[i], 0))) * <f32>(i == 1 ? 0.48 : i > 1 && i < 6 ? 0.56 : i == 7 ? 0.6 : 0.9) : 0;
             this.lips[i] += (to - this.lips[i]) * quick;
             w[i] = this.lips[i];
         }
@@ -335,7 +335,7 @@ export class Main extends Stage {
         let d = t - this.blinkAt;
         if (d > 0) shut = Mathf.max(shut, d < 0.08 ? d / 0.08 : 1 - (d - 0.08) / 0.16);
         w[BROWS] = Mathf.min(1, this.brows + this.nod * 0.12) * 0.55;
-        w[BLINK] = Mathf.max(shut, 0.16 - w[BROWS] * 0.1 + this.smile * 0.12);
+        w[BLINK] = Mathf.max(shut * 0.8, 0.06 - w[BROWS] * 0.1 + this.smile * 0.12);
         let mouthOpen = Mathf.min(1, w[1] + w[2] + w[3] + w[4] + w[5]);
         w[SMILE] = this.smile * (1 - Mathf.min(1, mouthOpen * 1.6));
 
