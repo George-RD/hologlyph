@@ -8,8 +8,9 @@ import { Color } from "rive/color";
 import { Mat4 } from "rive/mat4";
 import {
     Stage, track, wander, TEX, FOV, CAMERA, PLACE_A, PLACE_B, HEAD, GATE, FORCE, FORM, PARAMS, COUNTS, GAZE, TINT, BOLT, STREAM, VIEW, SEA,
-    VOICE, BLINK, SMILE, BROWS, STORM, WIND, MELT, RISE, WARP,
+    VOICE, STORM, WIND, MELT, RISE, WARP,
 } from "./stage";
+import { Face } from "./face";
 
 const CAM_X: StaticArray<f32> = [9.3, 0, 11, 0.95, 11.8, 0.95, 13.4, 0, 15.5, 0, 16.8, -0.25, 18.4, 0.1, 21.5, -0.18, 23.2, 0, 32, 0, 33.9, 0.02, 38.2, 0.02, 40.4, 1.35];
 const CAM_Y: StaticArray<f32> = [0, -0.2, 2.2, -0.14, 5, 0.08, 7.5, 0.09, 11, 0.05, 15, 0.05, 18.6, -0.3, 21.4, -0.12, 23.2, 0.08, 26.8, 0.09, 28.8, 0.0, 30.5, -0.06, 32.4, 0.04, 34, 0.04];
@@ -41,6 +42,7 @@ export class Main extends Stage {
     /** Where in the film to begin, in seconds. */
     @input start: f64 = 0;
     speech: Float32Array = new Float32Array(0);
+    face: Face = new Face();
     page: f32 = 0;
 
     override init(context: Context): bool {
@@ -65,25 +67,18 @@ export class Main extends Stage {
     override direct(dt: f32): void {
         let t = this.clock;
         let w = this.weights;
-        w.fill(0);
+        let face = this.face;
         let i = <i32>(t * 60);
-        if (i >= 0 && i * 16 + 15 < this.speech.length) for (let k = 0; k < 15; k++) w[k] = this.speech[i * 16 + k] * <f32>(k == 1 ? 0.48 : k < 6 ? 0.56 : k == 7 ? 0.6 : 0.9);
-        for (let k = 1; k < 15; k++) if (k != 6 && k != 7) w[k] *= 1 - Mathf.min(1, w[6] * 1.1);
+        for (let k = 0; k < 15; k++) face.says[k] = i >= 0 && i * 16 + 15 < this.speech.length ? this.speech[i * 16 + k] : 0;
         let voice = this.energy(t);
         this.nod += (voice - this.nod) * (1 - Mathf.exp(-dt * 7));
 
-        // Lids: shut while it is weather, and a blink now and then.
-        let shut = track(t, SHUT);
-        for (let k = 0; k < BLINKS.length; k++) {
-            let d = t - BLINKS[k];
-            if (d > 0 && d < 0.24) shut = Mathf.max(shut, d < 0.08 ? d / 0.08 : 1 - (d - 0.08) / 0.16);
-        }
-        // At rest the lids sit a little down; wide eyes stare.
-        w[BLINK] = Mathf.max(shut * 0.8, 0.06 - w[BROWS] * 0.1);
-        // A smile pulls the corners out, so it eases off while the mouth is open.
-        let open = Mathf.min(1, w[1] + w[2] + w[3] + w[4] + w[5]);
-        w[SMILE] = track(t, [5.0, 0.0, 5.5, 0.34, 6.3, 0.12, 8, 0.15, 8.9, 0.3, 23.2, 0.05, 25, 0.12, 27, 0.25, 33.2, 0.05, 34, 0.2, 38.6, 0.1, 40.1, 0.25, 40.9, 0.5]) * (1 - Mathf.min(1, open * 1.6));
-        w[BROWS] = Mathf.max(0, track(t, [4.8, 0, 5.3, 0.5, 6.2, 0.1, 6.8, 0.3, 8, 0, 8.6, 0.35, 23.3, 0, 23.9, 0.4, 25, 0.05, 25.9, 0.3, 27, 0, 34, 0.1, 34.6, 0.45, 36, 0.25, 38.7, 0, 39.2, 0.5, 40.4, 0.15]) + 0.1 + this.nod * 0.12) * 0.55;
+        // What it feels, by the clock: a smile here, a raised brow there.
+        let brows = track(t, [4.8, 0, 5.3, 0.5, 6.2, 0.1, 6.8, 0.3, 8, 0, 8.6, 0.35, 23.3, 0, 23.9, 0.4, 25, 0.05, 25.9, 0.3, 27, 0, 34, 0.1, 34.6, 0.45, 36, 0.25, 38.7, 0, 39.2, 0.5, 40.4, 0.15]);
+        face.aims[0] = track(t, [5.0, 0.0, 5.5, 0.34, 6.3, 0.12, 8, 0.15, 8.9, 0.3, 23.2, 0.05, 25, 0.12, 27, 0.25, 33.2, 0.05, 34, 0.2, 38.6, 0.1, 40.1, 0.25, 40.9, 0.5]) * 1.7;
+        face.aims[2] = brows * 0.5;
+        face.aims[3] = brows;
+        for (let k = 0; k < BLINKS.length; k++) if (t >= BLINKS[k] && t - dt < BLINKS[k]) face.blink();
 
         // The head: always a little alive, leaning into what it says.
         let yaw = wander(t, 1.3) * 0.075 + track(t, [4.4, 0.0, 5.4, 0.08, 7, -0.09, 8.3, 0.05, 9.4, 0.3, 21, 0.3, 23.4, -0.05, 24.6, 0.1, 26, -0.08, 27.4, 0, 33.2, -0.1, 34.6, 0.02, 35.6, 0.2, 36.2, 0.42, 37.7, 0.42, 37.8, -0.2, 39.2, 0.03, 41, -0.04]);
@@ -92,11 +87,10 @@ export class Main extends Stage {
         let breath = Mathf.sin(t * 1.55);
         this.set4(HEAD, yaw, pitch, roll, breath);
         // The eyes hold yours while the head moves about them, with small darts.
-        let darts = Mathf.floor(t * 1.35);
-        let dx = Mathf.sin(darts * 12.99) * 0.05;
-        let dy = Mathf.sin(darts * 7.23 + 2) * 0.03;
         let toward = track(t, [35.0, 0, 35.25, 0.42, 37.6, 0.42, 37.7, 0]);
-        this.set4(GAZE, toward * 1.5 - yaw + dx, pitch * 0.9 + dy, 0.95 + voice * 0.35, 0.35 + wander(t, 2) * 0.3);
+        let gaze = pitch * 0.9 + face.dartY;
+        face.move(w, dt, voice, track(t, SHUT), gaze);
+        this.set4(GAZE, toward * 1.5 - yaw + face.dartX, gaze, 0.95 + voice * 0.35, 0.35 + wander(t, 2) * 0.3);
 
         let cx = track(t, CAM_X);
         let cy = track(t, CAM_Y);

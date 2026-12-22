@@ -4,13 +4,13 @@ Usage: drive.py <script.json> <commands.txt> <WxH> [frames dir] [every]
 The script is a list of [seconds, {property: value}], in order, plus
 [seconds, {"say": [from, to]}], which streams that stretch of speech.bin into
 the mouth sixty times a second, as a voice agent's analyser would."""
-import json, sys
+import json, os, sys
 import numpy as np
 script, out, size = sys.argv[1:4]
 frames = sys.argv[4] if len(sys.argv) > 4 else ''
 every = int(sys.argv[5]) if len(sys.argv) > 5 else 1
 VISEMES = 'sil aa ee ih oh ou pp ff th dd kk ch ss nn rr'.split()
-speech = np.fromfile('v2/speech.bin', '<f4').reshape(-1, 16)
+speech = np.fromfile(os.environ.get('SPEECH', 'v2/speech.bin'), '<f4').reshape(-1, 16)
 plan = json.load(open(script)); end = plan[-1][0]
 lines = [f'viewport={size}']; said = None; last = {}; at = 0
 def put(path, value):

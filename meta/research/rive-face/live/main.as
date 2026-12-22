@@ -10,8 +10,9 @@ import { Color } from "rive/color";
 import { Mat4 } from "rive/mat4";
 import {
     Stage, wander, TEX, FOV, CAMERA, PLACE_A, PLACE_B, HEAD, GATE, FORCE, FORM, PARAMS, COUNTS, GAZE, TINT, BOLT, STREAM, VIEW, SEA,
-    VOICE, BLINK, SMILE, BROWS, STORM, WIND, MELT, ORB, WARP,
+    VOICE, STORM, WIND, MELT, ORB, WARP,
 } from "./stage";
+import { Face } from "./face";
 
 // What it can be.
 const FACE: i32 = 0, BREEZE: i32 = 1, TEMPEST: i32 = 2, WATER: i32 = 3, LISTEN: i32 = 4, THINK: i32 = 5;
@@ -82,18 +83,16 @@ export class Main extends Stage {
     there: f32 = 1;
     arc: f32 = 1;
     colour: Float32Array = new Float32Array(3);
-    lips: Float32Array = new Float32Array(15);
     heardBefore: f32 = 0;
     stale: f32 = 0;            // seconds since the host last moved the mouth
-    level: f32 = 0;
     past: Float32Array = new Float32Array(64);
     pastAt: i32 = 0;
     pastDue: f32 = 0;
-    smile: f32 = 0.12;
-    brows: f32 = 0.1;
+    face: Face = new Face();
+    eyeX: f32 = 0;
+    eyeY: f32 = 0;
     gazeX: f32 = 0;
     gazeY: f32 = 0;
-    blinkAt: f32 = 2.4;
     boltAt: f32 = 0;
     boltX: f32 = 0.5;
 
@@ -311,19 +310,10 @@ export class Main extends Stage {
         sum += spoken * 17;
         this.stale = sum == this.heardBefore ? this.stale + dt : 0;
         this.heardBefore = sum;
-        let talking = this.stale < 0.3;
-        w.fill(0);
-        let quick = 1 - Mathf.exp(-dt * 30);
-        for (let i = 0; i < 15; i++) {
-            let to = talking ? Mathf.min(1, Mathf.max(0, this.num(this.mouth[i], 0))) * <f32>(i == 1 ? 0.48 : i > 1 && i < 6 ? 0.56 : i == 7 ? 0.6 : 0.9) : 0;
-            this.lips[i] += (to - this.lips[i]) * quick;
-            w[i] = this.lips[i];
-        }
-        // Closing wins: lips on their way together take the vowel with them.
-        let open: f32 = 1 - Mathf.min(1, this.lips[6] * 1.1);
-        for (let i = 1; i < 15; i++) if (i != 6 && i != 7) w[i] *= open;
-        this.level += ((talking ? spoken : 0) - this.level) * (1 - Mathf.exp(-dt * 22));
-        let voice = this.level;
+        let talking = this.stale < 0.6;
+        let face = this.face;
+        for (let i = 0; i < 15; i++) face.says[i] = talking ? Mathf.min(1, Mathf.max(0, this.num(this.mouth[i], 0))) : 0;
+        let voice = face.voice;
         this.nod += (voice - this.nod) * (1 - Mathf.exp(-dt * 7));
         // The voice's last moments, a sixtieth apart, for the light it sends out.
         this.pastDue += dt;
@@ -332,20 +322,6 @@ export class Main extends Stage {
             this.pastAt = (this.pastAt + 1) & 63;
             this.past[this.pastAt] = voice;
         }
-
-        // Mood, then whatever the mouth leaves room for.
-        let mood = this.mood == null ? "calm" : this.mood!.value;
-        let soft = 1 - Mathf.exp(-dt * 5);
-        this.smile += (<f32>(mood == "warm" ? 0.42 : mood == "curious" ? 0.14 : mood == "serious" ? 0.0 : 0.15) - this.smile) * soft;
-        this.brows += (<f32>(mood == "curious" ? 0.6 : mood == "warm" ? 0.28 : mood == "serious" ? 0.0 : 0.12) - this.brows) * soft;
-        let shut = this.shut;
-        if (t > this.blinkAt + 0.24) this.blinkAt = t + 1.6 + chance(t) * 4;
-        let d = t - this.blinkAt;
-        if (d > 0) shut = Mathf.max(shut, d < 0.08 ? d / 0.08 : 1 - (d - 0.08) / 0.16);
-        w[BROWS] = Mathf.min(1, this.brows + this.nod * 0.12) * 0.55;
-        w[BLINK] = Mathf.max(shut * (0.8 + 0.2 * Mathf.min(1, this.bent * 4)), 0.06 - w[BROWS] * 0.1 + this.smile * 0.12);
-        let mouthOpen = Mathf.min(1, w[1] + w[2] + w[3] + w[4] + w[5]);
-        w[SMILE] = this.smile * (1 - Mathf.min(1, mouthOpen * 1.6));
 
         // The camera steps back a little to take the weather in, unless this is
         // an overlay, where the page would not step back with it.
@@ -357,6 +333,7 @@ export class Main extends Stage {
         (Mat4.perspective(FOV, this.width / this.height, 0.05, 30) * view).writeToBuffer(this.block, 0);
         this.set4(CAMERA, 0, 0, cz, t);
 
+        if (this.mood != null) face.mood(this.mood!.value);
         // The head looks where it is asked to, eyes first. Wherever it stands
         // it faces whoever is watching.
         let lx = Mathf.min(1, Mathf.max(-1, this.num(this.lookX, 0)));
@@ -370,11 +347,15 @@ export class Main extends Stage {
         // While travelling it turns to go, and arrives turned the other way.
         let lead: f32 = travel ? Mathf.min(1, Mathf.max(-1, (this.thereX - this.hereX) * 1.5)) * 0.35 * (over ? -(1 - ease(1.8, 2.7, this.since)) : ease(0, 0.4, this.since)) : 0;
         let yaw = wander(t, 1.3) * 0.075 + this.gazeX * 0.42 + faceX + lead;
-        let pitch = wander(t, 4.7) * 0.03 + this.nod * 0.055 + this.gazeY * 0.22 + faceY - (this.phase == LEAVING && this.front != MELT ? 0.1 * ease(0, 0.8, this.since) : 0);
-        let roll = wander(t, 8.1) * 0.035 + <f32>(mood == "curious" ? 0.07 : 0) * ease(0, 1, this.phase == HELD ? this.since : 0);
+        let pitch = wander(t, 4.7) * 0.03 + this.nod * 0.035 + face.beat * 0.045 + this.gazeY * 0.22 + faceY - (this.phase == LEAVING && this.front != MELT ? 0.1 * ease(0, 0.8, this.since) : 0);
+        let roll = wander(t, 8.1) * 0.035 + face.feels[9] + (chance(face.beats * 5.3) - 0.5) * 0.05 * face.beat;
         this.set4(HEAD, yaw, pitch, roll, Mathf.sin(t * 1.55));
-        let darts = Mathf.floor(t * 1.35);
-        this.set4(GAZE, lx * 0.75 - (yaw - faceX) + Mathf.sin(darts * 12.99) * 0.05, ly * 0.45 - (pitch - faceY) * 0.9 + Mathf.sin(darts * 7.23 + 2) * 0.03,
+        // The eyes hold what they are on while the head moves about them.
+        this.eyeX += (lx - this.eyeX) * (1 - Mathf.exp(-dt * 26));
+        this.eyeY += (ly - this.eyeY) * (1 - Mathf.exp(-dt * 26));
+        let gaze = (pitch - faceY) * 0.9 - this.eyeY * 0.45 + face.dartY;
+        face.move(w, dt, talking ? spoken : 0, this.shut, gaze);
+        this.set4(GAZE, this.eyeX * 0.75 - (yaw - faceX) + face.dartX, gaze,
             0.95 + voice * 0.35, 0.35 + wander(t, 2) * 0.3);
 
         // The wind draws it out towards where it is going, and from where it was.

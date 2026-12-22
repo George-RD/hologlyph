@@ -24,7 +24,7 @@ export interface HeadToolsOptions {
 
 const WEATHER = ['wind', 'storm', 'water'] as const;
 const FORMS = ['face', ...WEATHER, 'listen', 'think'] as const;
-const MOODS = ['calm', 'warm', 'curious', 'serious'] as const;
+const MOODS = ['calm', 'warm', 'curious', 'serious', 'surprised', 'concerned', 'playful'] as const;
 const VISEMES = ['sil', 'aa', 'ee', 'ih', 'oh', 'ou', 'pp', 'ff', 'th', 'dd', 'kk', 'ch', 'ss', 'nn', 'rr'] as const;
 
 export interface HeadToolResult { readonly ok: boolean; readonly message: string }

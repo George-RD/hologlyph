@@ -19,7 +19,7 @@ when it lands.
 | `be` | `face`, `wind`, `storm`, `water`, `listen` (an orb), `think` (a galaxy) |
 | `via` | `auto`, `wind`, `storm`, `water`: the weather it travels or arrives by |
 | `x`, `y`, `size` | centre and height as shares of the stage. Small changes slide, large ones travel |
-| `mood` | `calm`, `warm`, `curious`, `serious` |
+| `mood` | `calm`, `warm`, `curious`, `serious`, `surprised`, `concerned`, `playful` |
 | `lookX`, `lookY` | -1 to 1; 0, 0 is the person |
 | `mouth/sil` to `mouth/rr`, `voice` | the fifteen viseme weights and loudness, as often as you have them |
 | `hearing` | 0 to 1, how loud the person is; the orb answers it |
@@ -37,18 +37,23 @@ Generated files (`*.bin`, `atlas.png`, `film.wav`, the joined shaders) are not
 committed. You need Rive CLI 1.15.0 (Linux x64 with libEGL, libGLESv2 and
 libX11), `flite`, ffmpeg, and Python 3 with numpy, trimesh and embreex.
 
-1. Copy this directory to a scratch directory and make `v2/`, `raw/` and `t/` in it.
+1. Copy this directory to a scratch directory and make `v2/`, `v3/`, `raw/` and `t/` in it.
 2. Serve the demo: `bunx vite demo --host 127.0.0.1 --port 5173 --strictPort`.
 3. Copy `export-head.mjs` into `tools/smoke/` so Playwright resolves, run
    `bun tools/smoke/<copy>.mjs <scratch>/v2`, then delete the copy.
 4. `python3 voice.py <scratch>/v2` speaks the film's lines and writes the mouth
    track (`speech.bin`) and the soundtrack (`film.wav`).
 5. Copy `v2/atlas.png` into `parts/` and `v2/speech.bin` into `film/`.
-6. `python3 parts/sculpt.py v2 raw` reshapes the head and bakes its light;
-   `python3 parts/check-lips.py v2 raw` proves that speech never crosses the lips;
+6. `python3 fetch-scan.py <repo> ict` fetches the scan, checking each file.
+   `python3 parts/muscles.py v2 ict v3` gives the head its muscles; `python3 parts/sculpt.py v3 raw` reshapes it and
+   bakes its light; `python3 parts/check-lips.py raw v2/speech.bin` checks that
+   speech closes the lips and never crosses them;
    `python3 parts/pack.py raw parts/face.bin` packs it.
 7. `sh parts/build.sh live` (or `film`) fills in the project. Then, in that
    folder, `rive . --verify`, or `rive .` for a live window.
+
+`python3 talk.py v2` speaks a harder test, `talk.bin`: play it with
+`SPEECH=v2/talk.bin sh run.sh talk 640x720 1`.
 
 `sh still.sh <seconds> <absolute out.png>` renders one moment of the film.
 `sh segments.sh <absolute out dir> 1920x1080` renders all of it in four parts at
@@ -56,5 +61,7 @@ once. `cp scenes/s1.json t/; sh run.sh s1 1280x720 1` plays a list of host
 writes to the live head and saves the frames.
 
 Where to change things: how it gets from one state to another is `decide()` in
-`live/main.as`; the shape of the face is `shape()` in `parts/sculpt.py`; what
+`live/main.as`; the shape of the face is `shape()` in `parts/sculpt.py`; what each sound asks of
+the mouth and what each mood is made of are the tables at the top of
+`parts/face.as`; what
 the head bends into is `bend()` in `parts/common.wgsl`; the weather is `parts/sim.wgsl`; the look is `parts/glyphs.wgsl` and `parts/body.wgsl`.

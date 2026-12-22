@@ -6,6 +6,8 @@ face it is given. The bust is 1.0 tall, y from -0.5 to 0.5, with the chin at -0.
 import sys
 import numpy as np
 import trimesh
+from muscles import MUSCLES
+AT = {name: i for i, (name, _) in enumerate(MUSCLES)}
 src, out = sys.argv[1:3]
 
 def ss(a, b, x):
@@ -118,11 +120,17 @@ def tuck(p, low):
     q[:, 2] -= near * low * .015 * bump(y, -.040, .026)
     return q
 def remake(p, d):
-    """Replace P and F in a set of shapes: d is shapes x points x (3 or 6)."""
-    jaw = (d[1, :, 1] - .3 * d[3, :, 1]) / .49          # what the jaw alone does, from AA and IH
-    low = np.clip(jaw / jaw.min() * 1.15, 0, 1)
-    d[6] = 0; d[7] = 0
-    d[6, :, :3] = press(p) - p; d[7, :, :3] = tuck(p, low) - p
+    """Make P and F in a set of muscles: d is muscles x points x (3 or 6)."""
+    jaw = d[AT['jaw'], :, 1]; low = np.clip(jaw / jaw.min() * 1.15, 0, 1)
+    d[AT['press'], :, :3] = press(p) - p; d[AT['tuck'], :, :3] = tuck(p, low) - p
+def arch(p, d, c):
+    """A lid goes round the eye, and a straight line from open to shut goes
+    through it. This is what to add half way: p and d after sculpting, c its eyes."""
+    for side in 'LR':
+        half = p + .5 * d[AT['blink' + side], :, :3]; moves = np.linalg.norm(d[AT['blink' + side], :, :3], axis=1) > 1e-4
+        x = c[0] if p[moves, 0].mean() > 0 else -c[0]; away = half - [x, c[1], c[2]]; r = np.linalg.norm(away, axis=1)
+        need = np.where(moves & (half[:, 2] > c[2]), np.maximum(EYE_R * EYE_BIG * 1.02 - r, 0), 0)
+        d[AT['arc' + side], :, :3] = away / np.maximum(r, 1e-6)[:, None] * np.minimum(need, .02)[:, None]
 
 def lashes_at(p, mesh):
     """1 on the edge of the lids, falling away from it: seen from the front, how
@@ -165,6 +173,7 @@ d = h[16 + n * 8:16 + n * 8 + shapes * n * 3].reshape(shapes, n, 3)
 remake(p0, d)
 for s in range(shapes): d[s] = shape(p0 + d[s]) - p1
 c = shape(EYE[None], False)[0]; c[2] -= .0045
+arch(p1, d, c); d[AT['arcL'], skin:] = 0; d[AT['arcR'], skin:] = 0
 h[4:12] = [-c[0], c[1], c[2], EYE_R * EYE_BIG, c[0], c[1], c[2], EYE_R * EYE_BIG]
 
 r = b[4:4 + v * 6].reshape(v, 6); p0 = r[:, :3].astype(np.float64).copy()
@@ -191,6 +200,7 @@ for s in range(shapes):
     move = shape(p0 + d[s, :, :3]) - p1
     d[s, :, 3:] = turn(N, d[s, :, 3:].astype(np.float64)) / l * mark
     d[s, :, :3] = move
+arch(p1, d, c)
 b.tofile(out + '/skin.bin')
 
 # Light, worked out once: how open each point is to the sky, and how much of

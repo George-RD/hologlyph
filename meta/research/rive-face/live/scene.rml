@@ -37,6 +37,9 @@
         <DataEnumValue key="warm" value="warm" id="0:122"/>
         <DataEnumValue key="curious" value="curious" id="0:123"/>
         <DataEnumValue key="serious" value="serious" id="0:124"/>
+        <DataEnumValue key="surprised" value="surprised" id="0:125"/>
+        <DataEnumValue key="concerned" value="concerned" id="0:126"/>
+        <DataEnumValue key="playful" value="playful" id="0:127"/>
     </DataEnumCustom>
     <DataEnumCustom name="Phase" id="0:130">
         <DataEnumValue key="held" value="held" id="0:131"/>
