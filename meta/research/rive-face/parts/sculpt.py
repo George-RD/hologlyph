@@ -98,6 +98,32 @@ def lips_at(p):
     low = seam - .032 * np.maximum(1 - u ** 2.3, 0) + .02 * np.maximum(u - 1, 0)
     return np.where(z > .15, np.minimum(top - y, y - low), -1.)
 
+# Closed lips, made afresh. The export's P lifts the lower lip as if the jaw hung
+# open beneath it; with the jaw shut that carried it up over the upper one. Here
+# both lips move towards the line between them, by a map that keeps the order of
+# things, so they can meet and press but never pass.
+SEAM = -.028
+def press(p):
+    q = p.astype(np.float64).copy(); x, y, z = p.T.astype(np.float64)
+    near = ss(.115, .055, np.abs(x)) * ss(.15, .22, z); d = y - SEAM
+    q[:, 1] -= d * .34 * np.exp(-(d / .034) ** 2) * near
+    q[:, 2] += (.0035 * bump(np.abs(d), .036, .016) - .0055 * bump(d, 0, .013)) * near
+    q[:, 0] *= 1 - .035 * near * bump(d, 0, .03)
+    return q
+def tuck(p, low):
+    """F: the lower lip slips in under the teeth, the upper one lifts off it."""
+    q = p.astype(np.float64).copy(); x, y, z = p.T.astype(np.float64)
+    near = ss(.105, .04, np.abs(x)) * ss(.15, .22, z)
+    q[:, 1] += near * (low * .004 * bump(y, -.045, .03) + (1 - low) * .012 * bump(y, -.014, .026))
+    q[:, 2] -= near * low * .015 * bump(y, -.040, .026)
+    return q
+def remake(p, d):
+    """Replace P and F in a set of shapes: d is shapes x points x (3 or 6)."""
+    jaw = (d[1, :, 1] - .3 * d[3, :, 1]) / .49          # what the jaw alone does, from AA and IH
+    low = np.clip(jaw / jaw.min() * 1.15, 0, 1)
+    d[6] = 0; d[7] = 0
+    d[6, :, :3] = press(p) - p; d[7, :, :3] = tuck(p, low) - p
+
 def lashes_at(p, mesh):
     """1 on the edge of the lids, falling away from it: seen from the front, how
     near a point is to the opening the eye looks out of. Fainter underneath."""
@@ -136,6 +162,7 @@ size = np.linalg.norm(rest[:, 4:7], axis=1, keepdims=True) * (1 - .75 * ss(.55, 
 skin = int(h[1]); rest[:skin, 3] = np.minimum(rest[:skin, 3], 1) + ss(-.001, .003, lips_at(p0[:skin])) * (rest[:skin, 3] > .5)
 rest[:, 4:7] = m / np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-9) * size; rest[:, :3] = p1
 d = h[16 + n * 8:16 + n * 8 + shapes * n * 3].reshape(shapes, n, 3)
+remake(p0, d)
 for s in range(shapes): d[s] = shape(p0 + d[s]) - p1
 c = shape(EYE[None], False)[0]; c[2] -= .0045
 h[4:12] = [-c[0], c[1], c[2], EYE_R * EYE_BIG, c[0], c[1], c[2], EYE_R * EYE_BIG]
@@ -159,7 +186,7 @@ N = frame(p0); p1 = shape(p0); m = turn(N, r[:, 3:].astype(np.float64)); l = np.
 # A short normal marks the inside of the mouth for the shader.
 mark = np.where(inside > 0, .4, 1.)[:, None]
 r[:, :3] = p1; r[:, 3:] = m / l * mark
-d = b[4 + v * 6:4 + v * 6 + shapes * v * 6].reshape(shapes, v, 6)
+d = b[4 + v * 6:4 + v * 6 + shapes * v * 6].reshape(shapes, v, 6); remake(p0, d)
 for s in range(shapes):
     move = shape(p0 + d[s, :, :3]) - p1
     d[s, :, 3:] = turn(N, d[s, :, 3:].astype(np.float64)) / l * mark

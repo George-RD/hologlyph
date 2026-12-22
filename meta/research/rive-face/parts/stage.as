@@ -25,15 +25,15 @@ export const TEX: i32 = 256;
 const HDR: TextureFormat = TextureFormat.rgba16float;
 const LEVELS: i32 = 5;
 export const FOV: f32 = 0.5;
-const UBO_FLOATS: i32 = 16 + 21 * 4;
+const UBO_FLOATS: i32 = 16 + 22 * 4;
 // Where each number lives in the frame block (see src/common.wgsl).
 export const CAMERA: i32 = 16, PLACE_A: i32 = 20, PLACE_B: i32 = 24, HEAD: i32 = 28, GATE: i32 = 32, FORCE: i32 = 36, FORM: i32 = 40,
     PARAMS: i32 = 44, COUNTS: i32 = 48, EYE_L: i32 = 52, GAZE: i32 = 60, TINT: i32 = 64, BOLT: i32 = 68,
-    STREAM: i32 = 72, VIEW: i32 = 76, SEA: i32 = 80, VOICE: i32 = 84;
+    STREAM: i32 = 72, VIEW: i32 = 76, SEA: i32 = 80, VOICE: i32 = 84, WARP: i32 = 100;
 // Shapes in head.bin after the fifteen visemes.
 export const BLINK: i32 = 15, SMILE: i32 = 16, BROWS: i32 = 17;
 // Fronts.
-export const STORM: f32 = 0, WIND: f32 = 1, MELT: f32 = 2, RISE: f32 = 3;
+export const STORM: f32 = 0, WIND: f32 = 1, MELT: f32 = 2, RISE: f32 = 3, ORB: f32 = 4;
 
 /** A value along a list of (time, value) pairs, eased between them. */
 export function track(t: f32, keys: StaticArray<f32>): f32 {

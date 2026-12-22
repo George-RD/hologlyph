@@ -32,14 +32,19 @@ fn vsGlyph(
     let home = placed(posed(seat.local));
     let on = ramp(0.35, 1.0, state.w);
     let world = mix(state.xyz, home, on);
+    // How much it still looks like skin: less and less as the head bends, so by
+    // the time it lets go it is weather already.
+    let bent = select(0.0, gone(stood(seat.local)), frame.warp.x > 0.0);
+    let plain = features();
+    let look = on * (1.0 - max(ramp(0.35, 0.8, bent), 0.75 * ramp(0.12, 0.45, frame.warp.x)));
     let v = moving.xyz;
     let speed = length(v);
-    let water = frame.force.z * (1.0 - on);
+    let water = frame.force.z * (1.0 - look);
     let toEye = normalize(frame.camera.xyz - world);
 
     // On the face.
     let w = neck(seat.local.y);
-    let n = turned(seat.normal, w);
+    let n = bentNormal(stood(seat.local), turned(seat.normal, w));
     let facing = dot(n, toEye);
     let key = max(dot(n, normalize(vec3<f32>(-0.55, 0.55, 0.62))), 0.0);
     let fill = max(dot(n, normalize(vec3<f32>(0.85, 0.05, 0.45))), 0.0);
@@ -47,7 +52,7 @@ fn vsGlyph(
     let gloss = pow(max(dot(n, half_), 0.0), 38.0);
     let rim = pow(1.0 - clamp(facing, 0.0, 1.0), 3.0) * ramp(-0.6, 0.2, n.y);
     let relief = seat.relief * seat.relief;
-    let accent = clamp(seat.tone - 1.0, 0.0, 1.0);
+    let accent = clamp(seat.tone - 1.0, 0.0, 1.0) * plain;
     let presence = clamp(seat.tone, 0.0, 1.0);
     let mouth = vec3<f32>(0.0, -0.025, 0.29);
     let away = distance(seat.local, mouth);
@@ -72,7 +77,7 @@ fn vsGlyph(
     let strand = ramp(0.45, 0.85, comb.y * 0.6 + comb.x * 0.4);
     skin = mix(skin, cool * 0.05 + (pearl * lit * 0.8 + frame.tint.rgb * 0.10) * (0.12 + strand) * (0.4 + 0.6 * seat.open), hair);
     // Brows are drawn in the glass; the words over them step back.
-    skin *= 1.0 - 0.95 * max(brow(seat.local + vec3<f32>(0.0, 0.0035, 0.0)), brow(seat.local - vec3<f32>(0.0, 0.0035, 0.0)));
+    skin *= 1.0 - 0.95 * plain * max(brow(seat.local + vec3<f32>(0.0, 0.0035, 0.0)), brow(seat.local - vec3<f32>(0.0, 0.0035, 0.0)));
     // Light gathers in the socket rather than leaving a hole.
     let socket = ramp(0.095, 0.045, lid) * step(0.1, seat.local.z);
     skin += vec3<f32>(0.50, 0.50, 0.62) * socket * (0.10 + 0.16 * key) * relief;
@@ -106,7 +111,7 @@ fn vsGlyph(
     free = mix(free, sea * (0.4 + 0.6 * depth), afloat);
     // The front itself burns a little as it passes.
     let burning = moving.w * (1.0 - moving.w) * 4.0;
-    let light = mix(free, skin, on) + frame.tint.rgb * burning * 0.25;
+    let light = mix(free, skin, look) + frame.tint.rgb * burning * 0.25;
 
     // How it lies: in the row, on the water, or facing us along its motion.
     let up0 = vec3<f32>(0.0, 1.0, 0.0);
@@ -120,7 +125,7 @@ fn vsGlyph(
     let lieU = mix(su, normalize(cross(wave, normalize(flatR))) , afloat);
     // Streaks: the quad stretches along what the eye sees of the velocity.
     let seen = v - toEye * dot(v, toEye);
-    let fast = ramp(0.35, 1.6, length(seen)) * (1.0 - on);
+    let fast = ramp(0.35, 1.6, length(seen)) * (1.0 - look);
     let dir = seen / max(length(seen), 1e-4);
     let side = normalize(cross(toEye, dir + vec3<f32>(1e-5, 0.0, 0.0)));
     let size = frame.params.y;
@@ -131,27 +136,28 @@ fn vsGlyph(
     // In the skin, leaning a little to the eye so a turned cheek still reads.
     let face = normalize(n + toEye * 0.35);
     var along = turned(seat.along, w);
+    if (bent > 0.0 || frame.warp.y != 0.0) { along = bentAlong(stood(seat.local), normalize(along + vec3<f32>(1e-6, 0.0, 0.0))); }
     along = along - face * dot(along, face);
     if (dot(along, along) < 1e-10) { along = right; }
     along = normalize(along);
     var over = cross(face, along);
     if (over.y < 0.0) { along = -along; over = -over; }
     let s = size * placeScale() * (0.92 + 0.14 * grain) * (1.0 - accent * 0.25) * (mix(0.72, 1.0, ramp(0.040, 0.058, lid)) + 0.16 * ramp(0.045, 0.065, lid) * ramp(0.11, 0.075, lid));
-    ax = mix(ax, along * s, on);
-    ay = mix(ay, over * s, on);
+    ax = mix(ax, along * s, look);
+    ay = mix(ay, over * s, look);
 
     var corners = array<vec2<f32>, 6>(vec2(-0.5, -0.5), vec2(0.5, -0.5), vec2(0.5, 0.5), vec2(-0.5, -0.5), vec2(0.5, 0.5), vec2(-0.5, 0.5));
     let c = corners[vertex];
-    let proud = mix(toEye * 0.0, n * 0.0035 + toEye * 0.002, on) * placeScale();
+    let proud = mix(toEye * 0.0, n * 0.0035 + toEye * 0.002, look) * placeScale();
     out.clip = frame.viewProj * vec4<f32>(world + proud + ax * c.x + ay * c.y, 1.0);
     let id = max(glyph.z, 0.0);
     out.uv = (vec2<f32>(id - floor(id / 8.0) * 8.0, floor(id / 8.0)) + vec2<f32>(c.x + 0.5, 0.5 - c.y) * 0.96 + 0.02) / 8.0;
     // A space on the face is a gap; loose in the weather nobody misses it.
     let shown = select(1.0, 0.0, glyph.z < 0.0);
     let thin = 1.0 / (1.0 + (stretch - 1.0) * 0.45);
-    let cover = mix((0.75 + 0.2 * grain) * thin, skinCover, on) * shown;
+    let cover = mix((0.75 + 0.2 * grain) * thin, skinCover, look) * shown;
     // A stream seen under the sea floor of the frame would only be noise.
-    out.colour = vec4<f32>(max(light, vec3<f32>(0.0)) * cover, cover * mix(0.12, 0.55, on));
+    out.colour = vec4<f32>(max(light, vec3<f32>(0.0)) * cover, cover * mix(0.12, 0.55, look));
     if (cover < 0.004) { out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
     return out;
 }

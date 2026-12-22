@@ -22,11 +22,7 @@ fn eddies(p: vec3<f32>, t: f32) -> vec3<f32> {
     return v * 0.5;
 }
 
-// Where the funnel's middle is at this height, and how fast the air turns.
-fn axisAt(y: f32, t: f32) -> vec2<f32> {
-    let up = clamp((y + 0.66) / 1.45, 0.0, 1.0);
-    return vec2<f32>(sin(up * 3.1 + t * 1.5) * 0.13 + sin(t * 0.7) * 0.08, cos(up * 2.6 + t * 1.2) * 0.1) * (0.35 + up);
-}
+// How far from the axis, and how fast the air turns there.
 fn whirl(p: vec3<f32>, t: f32, grain: f32) -> vec3<f32> {
     // xz: offset from the axis, y: radians a second.
     let off = p.xz - axisAt(p.y, t);
@@ -45,15 +41,15 @@ fn formSeat(kind: f32, i: u32, body: vec3<f32>, t: f32) -> vec3<f32> {
     let r1 = hash(i * 5u + 12u);
     let r2 = hash(i * 5u + 13u);
     if (kind < 0.5) {
-        // Listening: a sphere whose skin answers the sound.
-        let y = 1.0 - 2.0 * (f32(i) + 0.5) / frame.counts.x;
-        let turn = f32(i) * 2.39996 + t * 0.25;
-        let ring = sqrt(max(1.0 - y * y, 0.0));
-        let d = vec3<f32>(ring * cos(turn), y, ring * sin(turn));
-        let level = frame.form.w;
-        let shape = noise(d * 2.6 + vec3<f32>(0.0, t * 1.1, t * 0.6)) - 0.5;
-        let fine = sin(y * 26.0 - t * 9.0) * 0.5 + 0.5;
-        var r = 0.36 + shape * (0.1 + level * 0.3) + fine * level * 0.05;
+        // Listening: each letter over the part of the head it came from.
+        var d = normalize(orbWay(body) + (vec3<f32>(r0, r1, hash(i * 5u + 14u)) - 0.5) * 0.16);
+        if (r2 > 0.86 || r2 < 0.22) {
+            // The dust about it and the glow within belong to no part of the head.
+            let y = 1.0 - 2.0 * r1;
+            let a = hash(i * 5u + 14u) * 2.0 * PI + t * 0.25;
+            d = vec3<f32>(sqrt(1.0 - y * y) * cos(a), y, sqrt(1.0 - y * y) * sin(a));
+        }
+        var r = orb(d, t);
         if (r2 > 0.86) { r = r * (1.12 + r0 * 0.5); }
         if (r2 < 0.22) { r = r * (0.35 + r0 * 0.5); }
         return d * r + vec3<f32>(0.0, 0.03, 0.0);
@@ -102,8 +98,8 @@ fn fsSim(in: Fullscreen) -> Step {
     let dt = frame.params.z;
     let grain = hash(i);
     let grain2 = hash(i + 77777u);
-    let body = posed(seat.local);
-    let home = placed(body);
+    let body = stood(seat.local);
+    let home = placed(bend(body));
     let at0 = mix(frame.placeA, frame.placeB, frame.gate.w);
     let c = at0.xyz;
     let size = at0.w;
@@ -163,7 +159,7 @@ fn fsSim(in: Fullscreen) -> Step {
         let strand = sin(atan2(off.y, off.x) * 2.0 + h * 9.0 + t * 5.0);
         let layer = 0.25 + 1.0 * pow(grain, 0.6) + strand * 0.22;
         let skirt = 0.34 * exp(-max(h, 0.0) * 13.0) * hash(i + 4242u);
-        let wall = (0.022 + 0.13 * up + 0.44 * pow(up, 3.0)) * layer + skirt;
+        let wall = funnel(up) * layer + skirt;
         let high = ramp(0.82, 1.05, h);
         let far = ramp(wall + 0.25, wall + 0.75, r);
         var air = vec3<f32>(0.0);
@@ -181,7 +177,7 @@ fn fsSim(in: Fullscreen) -> Step {
     if (water > 0.001) {
         // Falling, then floating. The sea draws in under a head about to rise.
         var at = spot;
-        let near = select(0.0, ramp(-0.62, -0.04, home.y - frame.sea.x), frame.gate.x > 2.5 && frame.gate.y > 0.0);
+        let near = select(0.0, ramp(-0.62, -0.04, home.y - frame.sea.x), abs(frame.gate.x - 3.0) < 0.5 && frame.gate.y > 0.0);
         let edge = placed(posed(seat.local * vec3<f32>(1.06, 1.0, 1.06)));
         at = mix(spot + vec2<f32>(sin(t * 0.3 + spot.y), cos(t * 0.23 + spot.x)) * 0.06, edge.xz, near * near);
         let surface = swell(p.xz, t);
@@ -235,7 +231,9 @@ fn fsSim(in: Fullscreen) -> Step {
         lock = max(lock - dt * 9.0, 0.0);
     }
     if (lock >= 1.0) {
-        v = vec3<f32>(0.0);
+        // It keeps the speed the head carries it at, and leaves with that.
+        v = (home - was.xyz) / max(dt, 1e-3) * step(0.002, frame.warp.x + abs(frame.warp.y));
+        v *= min(1.0, 7.0 / max(length(v), 1e-4));
         p = home;
     }
     // Nothing comes back from being lost.

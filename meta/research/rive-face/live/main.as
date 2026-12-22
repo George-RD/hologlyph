@@ -10,7 +10,7 @@ import { Color } from "rive/color";
 import { Mat4 } from "rive/mat4";
 import {
     Stage, wander, TEX, FOV, CAMERA, PLACE_A, PLACE_B, HEAD, GATE, FORCE, FORM, PARAMS, COUNTS, GAZE, TINT, BOLT, STREAM, VIEW, SEA,
-    VOICE, BLINK, SMILE, BROWS, STORM, WIND, MELT, RISE,
+    VOICE, BLINK, SMILE, BROWS, STORM, WIND, MELT, ORB, WARP,
 } from "./stage";
 
 // What it can be.
@@ -65,6 +65,8 @@ export class Main extends Stage {
     front: f32 = WIND;
     hold: f32 = 1;
     body: f32 = 1;
+    bent: f32 = 0;             // how far the head is bent into its weather
+    spin: f32 = 0;
     shut: f32 = 0;
     wind: f32 = 0;
     storm: f32 = 0;
@@ -72,7 +74,6 @@ export class Main extends Stage {
     form: f32 = 0;
     think: f32 = 0;
     sea: f32 = LOW;
-    sunk: f32 = 0;             // how far under it still is, in heads
     hereX: f32 = 0;
     hereY: f32 = 0;
     here: f32 = 1;
@@ -137,7 +138,7 @@ export class Main extends Stage {
     }
     /** The front that a kind of weather takes the head apart with. */
     frontOf(kind: i32): f32 {
-        return kind == TEMPEST ? STORM : kind == WATER ? MELT : WIND;
+        return kind == TEMPEST ? STORM : kind == WATER ? MELT : kind >= LISTEN ? ORB : WIND;
     }
 
     /** Where the host wants it, in the head's own space. */
@@ -186,6 +187,8 @@ export class Main extends Stage {
         if (this.phase == HELD) {
             this.hold = 1;
             this.body = 1;
+            this.bent = 0;
+            this.spin = 0;
             let gap = Mathf.hypot(wx - this.hereX, wy - this.hereY);
             // The sea has to be well gone before another front can cross.
             let ready = this.water == 0 && s > 0.15 && settled;
@@ -214,12 +217,18 @@ export class Main extends Stage {
                 this.here += (ws - this.here) * k;
             }
         } else if (this.phase == LEAVING) {
-            this.hold = 1 - ease(0.35, 2.1, s);
-            this.body = 1 - ease(0.35, 1.9, s);
-            if (s > 2.1) this.enter(LOOSE);
+            // First the whole head bends into the shape of the weather, skin and
+            // all. Only then does the skin tear and the letters let go.
+            let melt = this.front == MELT, blown = this.front == WIND;
+            this.bent = ease(0.05, blown ? 1.5 : 1.8, s);
+            this.body = 1 - (blown ? ease(0.45, 1.5, s) : melt ? ease(0.3, 1.3, s) : ease(0.4, 1.4, s));
+            this.hold = 1 - (blown ? ease(0.6, 1.9, s) : ease(1.2, 2.3, s));
+            this.spin = this.front == STORM ? (s < 1.8 ? 1.4 * s * s : 4.536 + 5.04 * (s - 1.8)) : 0;
+            if (s > 2.3) this.enter(LOOSE);
         } else if (this.phase == LOOSE) {
             this.hold = 0;
             this.body = 0;
+            this.bent = 1;
             // Nothing is anywhere in particular, so the place can drift over.
             let k = 1 - Mathf.exp(-dt * 2.5);
             this.hereX += (wx - this.hereX) * k;
@@ -238,30 +247,25 @@ export class Main extends Stage {
                     this.hereX = wx;
                     this.hereY = wy;
                     this.here = ws;
-                    this.front = last == WATER ? RISE : this.frontOf(last);
-                    if (last == WATER) this.sunk = 1.12;
+                    this.front = this.frontOf(last);
                     this.enter(ARRIVING);
                 }
             }
         } else if (this.phase == ARRIVING) {
-            if (this.front == RISE) {
-                // Up out of the sea, which then drains away.
-                this.hold = 1;
-                this.body = 1;
-                this.sunk = 1.12 * (1 - ease(0, 2.9, s));
-                if (s > 2.9) {
-                    this.sunk = 0;
-                    if (this.sea <= LOW + 0.02) this.enter(HELD);
-                }
-            } else {
-                this.hold = ease(0, 1.6, s);
-                this.body = ease(0.3, 1.6, s);
-                if (s > 2.25) this.enter(HELD);
-            }
+            // The same road back: caught while still storm, then unbent.
+            this.hold = ease(0, 1.0, s);
+            this.body = ease(1.0, 2.0, s);
+            this.bent = 1 - ease(0.65, 2.4, s);
+            // It winds down to face whoever is there.
+            let left = Mathf.max(0, 2.7 - s);
+            this.spin = this.front == STORM ? -0.93 * left * left : 0;
+            if (s > 2.75) this.enter(HELD);
         } else {
-            this.hold = s < 1.35 ? 1 - ease(0.05, 1.15, s) : ease(1.45, 2.4, s);
-            this.body = s < 1.35 ? 1 - ease(0, 0.95, s) : ease(1.55, 2.4, s);
-            if (s > 2.7) {
+            this.bent = s < 1.4 ? ease(0, 1.05, s) : 1 - ease(1.5, 2.75, s);
+            this.hold = s < 1.4 ? 1 - ease(0.35, 1.2, s) : ease(1.42, 2.1, s);
+            this.body = s < 1.4 ? 1 - ease(0.25, 1.05, s) : ease(1.9, 2.6, s);
+            this.spin = this.front == STORM ? (s < 1.4 ? 1.8 * s * s : -1.8 * Mathf.max(0, 2.8 - s) * Mathf.max(0, 2.8 - s)) : 0;
+            if (s > 2.85) {
                 this.hereX = this.thereX;
                 this.hereY = this.thereY;
                 this.here = this.there;
@@ -280,15 +284,15 @@ export class Main extends Stage {
         this.storm = toward(this.storm, stormy ? 1 : gusting ? <f32>0.45 : <f32>0, dt * <f32>(stormy ? 1.1 : 0.75));
         let shaped = this.phase == TRAVEL ? s < 2.35 : (this.phase == LOOSE || (this.phase == LEAVING && s > 1.4)) && kind >= LISTEN;
         this.form = this.phase == TRAVEL && shaped ? toward(this.form, 1, dt * 5) : toward(this.form, shaped ? 1 : 0, dt * <f32>(shaped ? 0.7 : 1.4));
-        let rising = this.phase == ARRIVING && this.front == RISE;
-        let wet = (out && (kind == WATER || (this.phase == LEAVING && this.front == MELT))) || (rising && s < 2.7);
+        let rising = this.phase == ARRIVING && this.front == MELT;
+        let wet = (out && (kind == WATER || (this.phase == LEAVING && this.front == MELT))) || (rising && s < 1.3);
         this.sea = toward(this.sea, wet ? HIGH : LOW, dt * <f32>(wet ? 0.6 : 0.75));
-        this.water = toward(this.water, wet || rising ? 1 : 0, dt * <f32>(wet ? 2 : 3));
+        this.water = toward(this.water, wet ? 1 : 0, dt * <f32>(wet ? 2 : 3));
         this.think = toward(this.think, kind == THINK ? 1 : 0, dt * 0.7);
         if (this.form < 0.01) this.think = kind == THINK ? 1 : 0;
 
         // Eyes close before it goes and open once there is a face to open them in.
-        let open = this.phase == HELD ? true : this.phase == LEAVING ? s < 0.15 : this.phase == ARRIVING ? s > (rising ? 2.6 : 1.95) : this.phase == TRAVEL ? s > 2.4 : false;
+        let open = this.phase == HELD ? true : this.phase == LEAVING ? s < 0.15 : this.phase == ARRIVING ? s > 2.35 : this.phase == TRAVEL ? s > 2.55 : false;
         this.shut = toward(this.shut, open ? 0 : 1, dt * <f32>(open ? 2.3 : 4));
     }
 
@@ -314,6 +318,9 @@ export class Main extends Stage {
             this.lips[i] += (to - this.lips[i]) * quick;
             w[i] = this.lips[i];
         }
+        // Closing wins: lips on their way together take the vowel with them.
+        let open: f32 = 1 - Mathf.min(1, this.lips[6] * 1.1);
+        for (let i = 1; i < 15; i++) if (i != 6 && i != 7) w[i] *= open;
         this.level += ((talking ? spoken : 0) - this.level) * (1 - Mathf.exp(-dt * 22));
         let voice = this.level;
         this.nod += (voice - this.nod) * (1 - Mathf.exp(-dt * 7));
@@ -335,14 +342,14 @@ export class Main extends Stage {
         let d = t - this.blinkAt;
         if (d > 0) shut = Mathf.max(shut, d < 0.08 ? d / 0.08 : 1 - (d - 0.08) / 0.16);
         w[BROWS] = Mathf.min(1, this.brows + this.nod * 0.12) * 0.55;
-        w[BLINK] = Mathf.max(shut * 0.8, 0.06 - w[BROWS] * 0.1 + this.smile * 0.12);
+        w[BLINK] = Mathf.max(shut * (0.8 + 0.2 * Mathf.min(1, this.bent * 4)), 0.06 - w[BROWS] * 0.1 + this.smile * 0.12);
         let mouthOpen = Mathf.min(1, w[1] + w[2] + w[3] + w[4] + w[5]);
         w[SMILE] = this.smile * (1 - Mathf.min(1, mouthOpen * 1.6));
 
         // The camera steps back a little to take the weather in, unless this is
         // an overlay, where the page would not step back with it.
         let clear = this.clear != null && this.clear!.value;
-        let wide: f32 = clear || travel ? 0 : (1 - this.hold) * 0.55 + (this.front == RISE ? this.sunk * 0.4 : 0);
+        let wide: f32 = clear || travel ? 0 : Mathf.max(1 - this.hold, this.bent) * 0.55;
         let cz = EYE + wide;
         this.camZ = cz;
         let view = Mat4.lookAt(0, 0, cz, 0, 0, 0, 0, 1, 0);
@@ -362,18 +369,25 @@ export class Main extends Stage {
         // While travelling it turns to go, and arrives turned the other way.
         let lead: f32 = travel ? Mathf.min(1, Mathf.max(-1, (this.thereX - this.hereX) * 1.5)) * 0.35 * (over ? -(1 - ease(1.8, 2.7, this.since)) : ease(0, 0.4, this.since)) : 0;
         let yaw = wander(t, 1.3) * 0.075 + this.gazeX * 0.42 + faceX + lead;
-        let pitch = wander(t, 4.7) * 0.03 + this.nod * 0.055 + this.gazeY * 0.22 + faceY + this.sunk * 0.18 - (this.phase == LEAVING && this.front != MELT ? 0.1 * ease(0, 0.8, this.since) : 0);
+        let pitch = wander(t, 4.7) * 0.03 + this.nod * 0.055 + this.gazeY * 0.22 + faceY - (this.phase == LEAVING && this.front != MELT ? 0.1 * ease(0, 0.8, this.since) : 0);
         let roll = wander(t, 8.1) * 0.035 + <f32>(mood == "curious" ? 0.07 : 0) * ease(0, 1, this.phase == HELD ? this.since : 0);
         this.set4(HEAD, yaw, pitch, roll, Mathf.sin(t * 1.55));
         let darts = Mathf.floor(t * 1.35);
         this.set4(GAZE, lx * 0.75 - (yaw - faceX) + Mathf.sin(darts * 12.99) * 0.05, ly * 0.45 - (pitch - faceY) * 0.9 + Mathf.sin(darts * 7.23 + 2) * 0.03,
             0.95 + voice * 0.35, 0.35 + wander(t, 2) * 0.3);
 
-        let rising = this.front == RISE && this.phase == ARRIVING;
-        this.set4(PLACE_A, this.hereX, this.hereY - this.sunk * this.here, 0, this.here);
+        // The wind draws it out towards where it is going, and from where it was.
+        let gx: f32 = 1, gy: f32 = 0.12;
+        if (travel) {
+            let far = Mathf.max(0.001, Mathf.hypot(this.thereX - this.hereX, this.thereY - this.hereY)) * <f32>(over ? -1 : 1);
+            gx = (this.thereX - this.hereX) / far;
+            gy = (this.thereY - this.hereY) / far;
+        } else if (this.phase == ARRIVING || this.phase == LOOSE) gx = -1;
+        this.set4(WARP, this.bent, this.spin, gx, gy);
+        this.set4(PLACE_A, this.hereX, this.hereY, 0, this.here);
         this.set4(PLACE_B, this.thereX, this.thereY, 0, this.there);
         this.set4(GATE, this.front, this.hold, this.body, over ? 1 : 0);
-        this.set4(FORCE, this.wind, this.storm, rising ? 1 : this.water, this.form);
+        this.set4(FORCE, this.wind, this.storm, this.water, this.form);
         let heard = Mathf.min(1, Mathf.max(voice, this.num(this.hearing, 0)));
         if (travel) this.set4(FORM, 2, 2, this.arc, heard); else this.set4(FORM, 0, 1, this.think, heard);
         // Text keeps its size on screen in proportion to the head it is on.

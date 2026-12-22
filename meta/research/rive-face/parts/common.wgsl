@@ -23,6 +23,7 @@ struct Frame {
     voice1: vec4<f32>,
     voice2: vec4<f32>,
     voice3: vec4<f32>,
+    warp: vec4<f32>,     // how far the head is bent into its weather, turn about its axis, way the wind draws it xy
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 
@@ -65,13 +66,107 @@ fn turned(v: vec3<f32>, w: f32) -> vec3<f32> {
     return vec3<f32>(cy * q.x + sy * q.z, q.y, -sy * q.x + cy * q.z);
 }
 fn neck(y: f32) -> f32 { return ramp(-0.36, -0.13, y); }
-fn posed(local: vec3<f32>) -> vec3<f32> {
+fn stood(local: vec3<f32>) -> vec3<f32> {
     let pivot = vec3<f32>(0.0, -0.2, -0.04);
     var p = turned(local - pivot, neck(local.y)) + pivot;
     // Breath lifts the chest and is gone by the jaw.
     let chest = 1.0 - ramp(-0.42, -0.2, local.y);
     return p + vec3<f32>(0.0, 0.004, 0.006) * frame.head.w * (chest + 0.35);
 }
+
+// What the head turns into is the head, bent. One map of space takes the glass,
+// the letters and the features alike from the face to the shape of the weather,
+// and the same map run backwards is how it comes home. Letters only break away
+// once it has made them part of the storm already.
+fn axisAt(y: f32, t: f32) -> vec2<f32> {
+    // The middle of the funnel at this height.
+    let up = clamp((y + 0.66) / 1.45, 0.0, 1.0);
+    return vec2<f32>(sin(up * 3.1 + t * 1.5) * 0.13 + sin(t * 0.7) * 0.08, cos(up * 2.6 + t * 1.2) * 0.1) * (0.35 + up);
+}
+fn funnel(up: f32) -> f32 { return 0.022 + 0.13 * up + 0.44 * up * up * up; }
+fn orb(d: vec3<f32>, t: f32) -> f32 {
+    // A sphere whose skin answers the sound.
+    let level = frame.form.w;
+    let shape = noise(d * 2.6 + vec3<f32>(0.0, t * 1.1, t * 0.6)) - 0.5;
+    return 0.36 + shape * (0.1 + level * 0.3) + (sin(d.y * 26.0 - t * 9.0) * 0.5 + 0.5) * level * 0.05;
+}
+// Round the head and up it, as round and up a sphere.
+fn orbWay(b: vec3<f32>) -> vec3<f32> {
+    let y = clamp(b.y * 1.96, -0.999, 0.999);
+    let out = b.xz + vec2<f32>(0.0, 0.03);
+    return vec3<f32>(out.x, 0.0, out.y) / max(length(out), 1e-4) * sqrt(1.0 - y * y) + vec3<f32>(0.0, y, 0.0);
+}
+// How far this point has gone: not all of it at once, but with no edges.
+fn gone(b: vec3<f32>) -> f32 {
+    let kind = frame.gate.x;
+    var first = clamp(b.y + 0.5, 0.0, 1.0);
+    if (kind > 0.5 && kind < 1.5) { first = clamp(dot(b.xy, frame.warp.zw) / 0.7 + 0.5, 0.0, 1.0); }
+    // A thing that melts goes down all together, or its top would fall through it.
+    if (kind > 1.5 && kind < 2.5) { return frame.warp.x; }
+    let late = select(0.7, 0.45, kind < 0.5);
+    return ramp(0.0, 1.0, frame.warp.x * (1.0 + late) - late * (1.0 - first));
+}
+// Features go first and come back last. A face half way to being a storm is a
+// grotesque; a plain form made of light is only on its way somewhere.
+fn features() -> f32 { return 1.0 - ramp(0.06, 0.34, frame.warp.x); }
+fn bend(b0: vec3<f32>) -> vec3<f32> {
+    let kind = frame.gate.x;
+    if (frame.warp.x <= 0.0 && frame.warp.y == 0.0) { return b0; }
+    let t = frame.camera.w;
+    let cs = cos(frame.warp.y); let sn = sin(frame.warp.y);
+    let b = vec3<f32>(b0.x * cs - b0.z * sn, b0.y, b0.x * sn + b0.z * cs);
+    let k = gone(b0);
+    if (kind < 0.5) {
+        // Storm: drawn up, wound round, wide above and narrow below.
+        let up = clamp(b.y + 0.5, 0.0, 1.0);
+        let y = mix(b.y, -0.64 + 1.42 * up, k);
+        let usual = 0.13 + 0.10 * ramp(-0.24, 0.0, b.y) + 0.20 * ramp(-0.30, -0.46, b.y);
+        let r = mix(1.0, funnel(clamp((y + 0.66) / 1.45, 0.0, 1.0)) * 1.1 / usual, k);
+        let a = k * (1.0 - up) * 5.0;
+        let ca = cos(a); let sa = sin(a);
+        let q = vec2<f32>(b.x * ca - b.z * sa, b.x * sa + b.z * ca) * r + axisAt(y, t) * k;
+        return vec3<f32>(q.x, y, q.y);
+    }
+    if (kind < 1.5) {
+        // Wind: smeared out downwind in lanes, the near side last to go.
+        let way = frame.warp.zw;
+        let across = vec2<f32>(-way.y, way.x);
+        var a = dot(b.xy, way);
+        var c = dot(b.xy, across);
+        let lane = noise(vec3<f32>(c * 10.0, b.z * 7.0, 3.0));
+        let fine = noise(vec3<f32>(c * 34.0, b.z * 20.0, 8.0));
+        a += k * k * (0.3 + 1.7 * lane * lane + 0.5 * fine) * (a + 0.42);
+        let k2 = k * k;
+        c = mix(c, c * 0.6 + 0.10 * sin(a * 3.0 - t * 3.0 + lane * 5.0), k2);
+        let z = mix(b.z, b.z * 0.6 + 0.12 * cos(a * 2.6 - t * 2.4 + lane * 4.0), k2);
+        return vec3<f32>(way * a + across * c, z);
+    }
+    if (kind < 2.5) {
+        // Water: it runs down itself and spreads where it lands.
+        let lane = noise(vec3<f32>(b.x * 7.0, 1.0, b.z * 7.0));
+        // Some lanes run ahead of others, but nothing passes what is below it.
+        let sag = pow(k, 1.12 - 0.26 * lane);
+        let y = mix(b.y, -0.42 + 0.05 * (b.y + 0.42), sag);
+        let wide = 1.0 + 2.6 * sag * sag * ramp(0.25, -0.42, y) * (0.55 + 0.8 * lane);
+        return vec3<f32>(b.x * wide, y, b.z * wide);
+    }
+    if (kind > 3.5) {
+        let d = orbWay(b);
+        return mix(b, d * orb(d, t) + vec3<f32>(0.0, 0.03, 0.0), k);
+    }
+    return b;
+}
+// What the bend does to a direction, and to the way a surface faces.
+fn bentAlong(b: vec3<f32>, v: vec3<f32>) -> vec3<f32> { return (bend(b + v * 0.004) - bend(b)) / 0.004; }
+fn bentNormal(b: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    if (frame.warp.x <= 0.0 && frame.warp.y == 0.0) { return n; }
+    let size = max(length(n), 1e-4);
+    let u = n / size;
+    let s = normalize(cross(u, select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(u.y) > 0.8)));
+    let m = cross(bentAlong(b, s), bentAlong(b, cross(u, s)));
+    return m / max(length(m), 1e-9) * size;
+}
+fn posed(local: vec3<f32>) -> vec3<f32> { return bend(stood(local)); }
 fn placed(p: vec3<f32>) -> vec3<f32> {
     let at = mix(frame.placeA, frame.placeB, frame.gate.w);
     return p * at.w + at.xyz;
@@ -84,8 +179,19 @@ fn frontKey(local: vec3<f32>, grain: f32) -> f32 {
     let cloud = noise(local * 7.0) * 0.6 + noise(local * 17.0) * 0.4;
     let up = clamp(local.y + 0.5, 0.0, 1.0);
     let n = cloud * 0.75 + grain * 0.25;
-    if (kind < 0.5) { return up * 0.5 + n * 0.5; }                                  // storm: lifts from the crown
-    if (kind < 1.5) { return clamp(local.x / 0.74 + 0.5, 0.0, 1.0) * 0.6 + n * 0.4; } // wind: the lee side peels
+    // It tears along the way it is being drawn, so what is left is ribbons.
+    if (kind < 0.5) {
+        let a = local.y * 3.0;
+        let q = vec2<f32>(local.x * cos(a) - local.z * sin(a), local.x * sin(a) + local.z * cos(a));
+        let strip = noise(vec3<f32>(q.x * 12.0, local.y * 2.5, q.y * 12.0)) * 0.7 + noise(vec3<f32>(q.x * 34.0, local.y * 5.0, q.y * 34.0)) * 0.3;
+        return clamp(up * 0.35 + strip * 0.5 + grain * 0.15, 0.0, 1.0);
+    }
+    if (kind < 1.5) {
+        let c = local.y * frame.warp.z - local.x * frame.warp.w;
+        let strip = noise(vec3<f32>(c * 16.0, dot(local.xy, frame.warp.zw) * 1.8, local.z * 9.0)) * 0.7 + noise(vec3<f32>(c * 48.0, local.x * 3.0, local.z * 24.0)) * 0.3;
+        return clamp(clamp(dot(local.xy, frame.warp.zw) / 0.74 + 0.5, 0.0, 1.0) * 0.4 + strip * 0.45 + grain * 0.15, 0.0, 1.0);
+    }
+    if (kind > 3.5) { return n; }
     // water: runs down in lanes
     let lane = noise(vec3<f32>(local.x * 19.0, local.y * 1.6, local.z * 19.0));
     return up * 0.62 + lane * 0.3 + grain * 0.08;
@@ -95,7 +201,7 @@ fn held(hold: f32, key: f32, soft: f32) -> f32 {
 }
 // How firmly this part of the head is held, 1 fast to 0 free.
 fn gateOf(local: vec3<f32>, world: vec3<f32>, grain: f32, hold: f32) -> f32 {
-    if (frame.gate.x > 2.5) {
+    if (abs(frame.gate.x - 3.0) < 0.5) {
         // Rising out of the sea: whatever is above the water is head.
         return ramp(-0.012, 0.05, world.y - swell(world.xz, frame.camera.w) - grain * 0.03) * step(0.001, hold);
     }

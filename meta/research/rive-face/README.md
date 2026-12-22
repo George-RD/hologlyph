@@ -45,6 +45,7 @@ libX11), `flite`, ffmpeg, and Python 3 with numpy, trimesh and embreex.
    track (`speech.bin`) and the soundtrack (`film.wav`).
 5. Copy `v2/atlas.png` into `parts/` and `v2/speech.bin` into `film/`.
 6. `python3 parts/sculpt.py v2 raw` reshapes the head and bakes its light;
+   `python3 parts/check-lips.py v2 raw` proves that speech never crosses the lips;
    `python3 parts/pack.py raw parts/face.bin` packs it.
 7. `sh parts/build.sh live` (or `film`) fills in the project. Then, in that
    folder, `rive . --verify`, or `rive .` for a live window.
@@ -55,5 +56,5 @@ once. `cp scenes/s1.json t/; sh run.sh s1 1280x720 1` plays a list of host
 writes to the live head and saves the frames.
 
 Where to change things: how it gets from one state to another is `decide()` in
-`live/main.as`; the shape of the face is `shape()` in `parts/sculpt.py`; the
-weather is `parts/sim.wgsl`; the look is `parts/glyphs.wgsl` and `parts/body.wgsl`.
+`live/main.as`; the shape of the face is `shape()` in `parts/sculpt.py`; what
+the head bends into is `bend()` in `parts/common.wgsl`; the weather is `parts/sim.wgsl`; the look is `parts/glyphs.wgsl` and `parts/body.wgsl`.

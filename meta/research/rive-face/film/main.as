@@ -8,7 +8,7 @@ import { Color } from "rive/color";
 import { Mat4 } from "rive/mat4";
 import {
     Stage, track, wander, TEX, FOV, CAMERA, PLACE_A, PLACE_B, HEAD, GATE, FORCE, FORM, PARAMS, COUNTS, GAZE, TINT, BOLT, STREAM, VIEW, SEA,
-    VOICE, BLINK, SMILE, BROWS, STORM, WIND, MELT, RISE,
+    VOICE, BLINK, SMILE, BROWS, STORM, WIND, MELT, RISE, WARP,
 } from "./stage";
 
 const CAM_X: StaticArray<f32> = [9.3, 0, 11, 0.95, 11.8, 0.95, 13.4, 0, 15.5, 0, 16.8, -0.25, 18.4, 0.1, 21.5, -0.18, 23.2, 0, 32, 0, 33.9, 0.02, 38.2, 0.02, 40.4, 1.35];
@@ -19,8 +19,10 @@ const AIM_Y: StaticArray<f32> = [0, -0.26, 2.4, -0.12, 5, 0.08, 7.5, 0.09, 11, 0
 const HEAD_Y: StaticArray<f32> = [1.6, -1.12, 5.1, 0, 29.6, 0, 29.65, -1.12, 30.1, -1.12, 33.1, 0];
 const SEA_Y: StaticArray<f32> = [4.5, -0.42, 5.7, -1.0, 26.7, -1.0, 28, -0.42, 32.7, -0.42, 33.8, -1.0];
 const WATER: StaticArray<f32> = [5.6, 1, 5.9, 0, 26.7, 0, 27.2, 1, 33.8, 1, 34, 0];
-const HOLD: StaticArray<f32> = [0.5, 0, 0.6, 1, 9.0, 1, 10.9, 0, 20.9, 0, 22.5, 1, 27.2, 1, 29.3, 0, 30, 0, 30.1, 1, 36.3, 1, 37.4, 0, 37.7, 0, 38.6, 1];
-const BODY: StaticArray<f32> = [0.5, 0, 0.6, 1, 9.0, 1, 10.7, 0, 21.2, 0, 22.5, 1, 27.2, 1, 29.1, 0, 30, 0, 30.1, 1, 36.2, 1, 37.1, 0, 37.8, 0, 38.7, 1];
+const HOLD: StaticArray<f32> = [0.5, 0, 0.6, 1, 9.4, 1, 10.9, 0, 20.4, 0, 21.4, 1, 28.2, 1, 29.3, 0, 30, 0, 30.1, 1, 36.6, 1, 37.4, 0, 37.6, 0, 38.2, 1];
+const BODY: StaticArray<f32> = [0.5, 0, 0.6, 1, 9.2, 1, 10.3, 0, 21.4, 0, 22.5, 1, 27.4, 1, 28.4, 0, 30, 0, 30.1, 1, 36.4, 1, 37.1, 0, 38.1, 0, 38.8, 1];
+// How far the head is bent into its weather: skin and letters go together.
+const BENT: StaticArray<f32> = [8.9, 0, 10.4, 1, 21.1, 1, 22.85, 0, 27.15, 0, 29.0, 1, 29.75, 1, 29.8, 0, 36.2, 0, 37.3, 1, 37.8, 1, 38.75, 0];
 const BLOW: StaticArray<f32> = [8.8, 0, 9.3, 1, 11.4, 1, 12.6, 0, 36.2, 0];
 const WHIRL: StaticArray<f32> = [17.6, 0, 18.6, 1, 21.4, 1, 23, 0];
 const SHAPE: StaticArray<f32> = [11.2, 0, 12.7, 1, 17.4, 1, 18.4, 0, 36.2, 0, 36.4, 1, 38.6, 1, 39, 0];
@@ -66,6 +68,7 @@ export class Main extends Stage {
         w.fill(0);
         let i = <i32>(t * 60);
         if (i >= 0 && i * 16 + 15 < this.speech.length) for (let k = 0; k < 15; k++) w[k] = this.speech[i * 16 + k] * <f32>(k == 1 ? 0.48 : k < 6 ? 0.56 : k == 7 ? 0.6 : 0.9);
+        for (let k = 1; k < 15; k++) if (k != 6 && k != 7) w[k] *= 1 - Mathf.min(1, w[6] * 1.1);
         let voice = this.energy(t);
         this.nod += (voice - this.nod) * (1 - Mathf.exp(-dt * 7));
 
@@ -113,6 +116,8 @@ export class Main extends Stage {
         this.set4(PLACE_B, 1.35, -0.03, 0, 0.56);
         let front = t < 5.8 ? RISE : t < 14 ? WIND : t < 26.8 ? STORM : t < 29.8 ? MELT : t < 34 ? RISE : WIND;
         this.set4(GATE, front, track(t, HOLD), track(t, BODY), t < 37.55 ? 0 : 1);
+        let left = t > 17 ? Mathf.max(0, 23.1 - t) : 0;
+        this.set4(WARP, track(t, BENT), -0.93 * left * left, t > 37.55 ? -1 : 1, t < 34 ? 0.12 : 0);
         this.set4(FORCE, track(t, BLOW), track(t, WHIRL), track(t, WATER), track(t, SHAPE));
         // Someone else is talking while it listens; their voice is not in the
         // track, so the orb hears a plausible one.

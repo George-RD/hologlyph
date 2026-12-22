@@ -12,7 +12,7 @@ fn vsBody(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @loc
     out.local = position;
     out.shade = shade;
     out.world = placed(posed(position));
-    out.normal = turned(normal, neck(position.y));
+    out.normal = bentNormal(stood(position), turned(normal, neck(position.y)));
     out.clip = frame.viewProj * vec4<f32>(out.world, 1.0);
     return out;
 }
@@ -21,15 +21,24 @@ fn film(x: f32) -> vec3<f32> { return 0.5 + 0.5 * cos(6.2832 * (x + vec3<f32>(0.
 
 @fragment
 fn fsBody(in: Glass, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    let held_ = gateOf(in.local, in.world, 0.5, frame.gate.z);
+    // Skin drawn out too thin is gone, and its letters fly on without it. What
+    // was always inside, behind the lids and lips, is never part of the sheet.
+    let drawn = length(fwidth(in.world)) / max(length(fwidth(in.local)) * placeScale(), 1e-7);
+    let away_ = ramp(0.04, 0.16, frame.warp.x);
+    let sound = mix(1.0, ramp(3.4, 1.7, drawn) * ramp(0.10, 0.35, in.shade.x) * ramp(0.7, 0.95, length(in.normal)), away_);
+    let held_ = gateOf(in.local, in.world, 0.5, frame.gate.z) * sound;
     let hem = ramp(-0.49, -0.33, in.local.y);
     let solid = held_ * frame.counts.w;
     if (solid * hem < 0.06) { discard; }
     let toEye = normalize(frame.camera.xyz - in.world);
     var n = normalize(in.normal);
+    // Drawn out, it is a thin sheet with two sides, not a head with an inside.
+    let sheet = frame.warp.x > 0.02 && length(in.normal) > 0.8;
+    let back = sheet && dot(n, toEye) < 0.0;
+    if (back) { n = -n; }
     let facing = dot(n, toEye);
     let mouth = vec3<f32>(0.0, -0.025, 0.27);
-    if (!front) {
+    if (!front && !sheet) {
         // Inside the mouth there is no anatomy, only the light of the voice.
         let deep = exp(-distance(in.local, mouth) * 9.0);
         return vec4<f32>(frame.tint.rgb * (0.004 + frame.sea.z * 0.035) * deep, 1.0) * solid;
@@ -52,7 +61,8 @@ fn fsBody(in: Glass, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
     c += vec3<f32>(0.008, 0.022, 0.045) * fill * sky;
     c += (vec3<f32>(0.045, 0.052, 0.066) * sheen + vec3<f32>(0.24, 0.26, 0.29) * gloss) * sun * (1.0 - hair * 0.85);
     // Lips: a deeper glass, and wetter.
-    let red = ramp(0.485, 0.545, in.shade.z);
+    let plain = features();
+    let red = ramp(0.485, 0.545, in.shade.z) * plain;
     c = mix(c, c * vec3<f32>(0.92, 0.62, 0.72) + vec3<f32>(0.022, 0.010, 0.018) * (0.25 + wrap) * sky, red);
     c += vec3<f32>(0.26, 0.24, 0.27) * pow(max(dot(n, normalize(light + toEye)), 0.0), 34.0) * red * sun;
     // Hair: dark, with light running along it in two bands, one white and one
@@ -60,11 +70,11 @@ fn fsBody(in: Glass, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
     let eyeAt = select(frame.eyeL.xyz, frame.eyeR.xyz, in.local.x > 0.0);
     let lid = length((in.local.xy - eyeAt.xy) * vec2<f32>(0.8, 1.25));
     // The socket holds some light, and closes to a lash line at the lid.
-    c += vec3<f32>(0.050, 0.055, 0.080) * ramp(0.10, 0.045, lid) * step(0.1, in.local.z) * (0.35 + 0.65 * wrap);
-    c = mix(c, vec3<f32>(0.004, 0.007, 0.014), 0.92 * brow(in.local));
+    c += vec3<f32>(0.050, 0.055, 0.080) * ramp(0.10, 0.045, lid) * step(0.1, in.local.z) * (0.35 + 0.65 * wrap) * plain;
+    c = mix(c, vec3<f32>(0.004, 0.007, 0.014), 0.92 * brow(in.local) * plain);
     // Lashes: a dark line on the edge of the lid, smoke above it.
-    c = mix(c, c * vec3<f32>(0.42, 0.34, 0.46), ramp(0.25, 0.85, in.shade.w));
-    c = mix(c, vec3<f32>(0.002, 0.003, 0.007), ramp(0.80, 0.93, in.shade.w));
+    c = mix(c, c * vec3<f32>(0.42, 0.34, 0.46), ramp(0.25, 0.85, in.shade.w) * plain);
+    c = mix(c, vec3<f32>(0.002, 0.003, 0.007), ramp(0.80, 0.93, in.shade.w) * plain);
     let shift = (comb.y - 0.5) * 0.55 + (comb.z - 0.5) * 0.35;
     let lamp = normalize(vec3<f32>(-0.45, 0.75, 0.5));
     let strands = (0.25 + 0.75 * ramp(0.3, 0.8, comb.z)) * (0.35 + 0.65 * ramp(0.25, 0.75, comb.y)) * (0.45 + 0.55 * ramp(0.25, 0.7, comb.x));
@@ -76,14 +86,16 @@ fn fsBody(in: Glass, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
     // The voice, travelling out through the glass from the lips.
     let away = max(distance(in.local, mouth) - 0.05, 0.0);
     c += frame.tint.rgb * voiceAt(away * 1.7) * exp(-away * 5.0) * 0.045;
-    c += frame.bolt.w * vec3<f32>(0.5, 0.55, 0.8) * (0.2 + 0.8 * max(dot(n, normalize(vec3<f32>(0.6, 0.5, 0.3))), 0.0));
+    c += frame.bolt.w * (1.0 - 0.85 * away_) * vec3<f32>(0.5, 0.55, 0.8) * (0.2 + 0.8 * max(dot(n, normalize(vec3<f32>(0.6, 0.5, 0.3))), 0.0));
     // Nostrils are holes, not highlights.
     c *= ramp(0.008, 0.03, distance(vec3<f32>(abs(in.local.x), in.local.yz), vec3<f32>(0.015, 0.069, 0.295))) * 0.9 + 0.1;
     // Past the lips, no anatomy: it falls away into the dark.
     let inside = ramp(0.8, 0.5, length(in.normal));
     c = mix(c, vec3<f32>(0.006, 0.010, 0.020) + frame.tint.rgb * (0.006 + frame.sea.z * 0.03) * ramp(-0.09, -0.01, in.local.y), inside);
+    // It gives its light up to the letters as it goes.
+    c *= (1.0 - 0.7 * ramp(0.12, 0.7, frame.warp.x)) * select(1.0, 0.35, back);
     let burn = solid * (1.0 - solid) * 4.0;
-    c += frame.tint.rgb * burn * 0.22;
+    c += frame.tint.rgb * burn * 0.10;
     let a = ramp(0.06, 0.6, solid) * hem;
     return vec4<f32>(c * a, a);
 }
@@ -112,7 +124,7 @@ fn vsEye(@builtin(vertex_index) vertex: u32, @builtin(instance_index) which: u32
 }
 @fragment
 fn fsEye(in: Ball) -> @location(0) vec4<f32> {
-    let solid = gateOf(in.local, in.world, 0.5, frame.gate.z) * frame.counts.w;
+    let solid = gateOf(in.local, in.world, 0.5, frame.gate.z) * frame.counts.w * step(frame.warp.x, 0.12);
     if (solid < 0.06) { discard; }
     let d = normalize(in.dir);
     // Into the eye's own frame, so the iris is wherever it is looking.
