@@ -220,11 +220,11 @@ export class Main extends Stage {
             // First the whole head bends into the shape of the weather, skin and
             // all. Only then does the skin tear and the letters let go.
             let melt = this.front == MELT, blown = this.front == WIND;
-            this.bent = ease(0.05, blown ? 1.5 : 1.8, s);
-            this.body = 1 - (blown ? ease(0.45, 1.5, s) : melt ? ease(0.3, 1.3, s) : ease(0.4, 1.4, s));
-            this.hold = 1 - (blown ? ease(0.6, 1.9, s) : ease(1.2, 2.3, s));
+            this.bent = ease(0.05, blown ? 1.5 : melt ? 2.9 : 1.8, s);
+            this.body = 1 - (blown ? ease(0.45, 1.5, s) : melt ? ease(2.0, 2.8, s) : ease(0.4, 1.4, s));
+            this.hold = 1 - (blown ? ease(0.6, 1.9, s) : melt ? ease(2.3, 3.3, s) : ease(1.2, 2.3, s));
             this.spin = this.front == STORM ? (s < 1.8 ? 1.4 * s * s : 4.536 + 5.04 * (s - 1.8)) : 0;
-            if (s > 2.3) this.enter(LOOSE);
+            if (s > (melt ? 3.3 : 2.3)) this.enter(LOOSE);
         } else if (this.phase == LOOSE) {
             this.hold = 0;
             this.body = 0;
@@ -254,12 +254,13 @@ export class Main extends Stage {
         } else if (this.phase == ARRIVING) {
             // The same road back: caught while still storm, then unbent.
             this.hold = ease(0, 1.0, s);
-            this.body = ease(1.0, 2.0, s);
-            this.bent = 1 - ease(0.65, 2.4, s);
+            const melt = this.front == MELT;
+            this.body = ease(1.0, melt ? 1.6 : 2.0, s);
+            this.bent = 1 - ease(0.65, melt ? 3.3 : 2.4, s);
             // It winds down to face whoever is there.
             let left = Mathf.max(0, 2.7 - s);
             this.spin = this.front == STORM ? -0.93 * left * left : 0;
-            if (s > 2.75) this.enter(HELD);
+            if (s > (melt ? 3.6 : 2.75)) this.enter(HELD);
         } else {
             this.bent = s < 1.4 ? ease(0, 1.05, s) : 1 - ease(1.5, 2.75, s);
             this.hold = s < 1.4 ? 1 - ease(0.35, 1.2, s) : ease(1.42, 2.1, s);

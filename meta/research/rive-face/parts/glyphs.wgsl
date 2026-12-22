@@ -36,7 +36,7 @@ fn vsGlyph(
     // the time it lets go it is weather already.
     let bent = select(0.0, gone(stood(seat.local)), frame.warp.x > 0.0);
     let plain = features();
-    let look = on * (1.0 - max(ramp(0.35, 0.8, bent), select(0.75 * ramp(0.12, 0.45, frame.warp.x), ramp(0.05, 0.34, frame.warp.x), frame.gate.x > 1.5 && frame.gate.x < 2.5)));
+    let look = on * (1.0 - max(ramp(0.35, 0.8, bent), select(0.75 * ramp(0.12, 0.45, frame.warp.x), ramp(0.12, 0.38, frame.warp.x), frame.gate.x > 1.5 && frame.gate.x < 2.5)));
     let v = moving.xyz;
     let speed = length(v);
     let water = frame.force.z * (1.0 - look);

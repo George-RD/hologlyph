@@ -108,7 +108,11 @@ fn gone(b: vec3<f32>) -> f32 {
 }
 // Features go first and come back last. A face half way to being a storm is a
 // grotesque; a plain form made of light is only on its way somewhere.
-fn features() -> f32 { return 1.0 - ramp(0.06, 0.34, frame.warp.x); }
+fn features() -> f32 {
+    // Draining takes her from below, so the face has longer.
+    if (frame.gate.x > 1.5 && frame.gate.x < 2.5) { return 1.0 - ramp(0.12, 0.36, frame.warp.x); }
+    return 1.0 - ramp(0.06, 0.34, frame.warp.x);
+}
 // How much of the writing lies above this far down the head: fitted to where the
 // letters are, so that a pool ordered by it is evenly written.
 fn share(d: f32) -> f32 { return clamp(d * (0.05 + d * (5.566 + d * (-8.168 + d * 3.579))) / 1.027, 0.0, 1.0); }
@@ -145,25 +149,51 @@ fn bend(b0: vec3<f32>) -> vec3<f32> {
         return vec3<f32>(way * a + across * c, z);
     }
     if (kind < 2.5) {
-        // Water: all of it sinks into one pool. Height becomes distance from the
-        // middle, crown at the centre and shoulders at the rim, so the head and
-        // the shoulders cannot each make a pool of their own.
+        // Water: she drains. The pool opens at the foot of the neck and draws the
+        // rest down through it, and what still stands is pulled longer and
+        // thinner until the last thread goes in. No part passes another: what
+        // went in first is the rim, and the crown is the last of the middle.
         let down = clamp((0.51 - b.y) / 1.1, 0.0, 1.0);
-        // The face runs down over the neck, so the slope is written all the way.
-        let dust = ramp(0.505, 0.53, b.y); // over her head, and no part of it
-        let sunk = mix(b.y, 0.51 - 1.1 * share(down) + max(b.y - 0.51, 0.0), ramp(0.05, 0.6, k));
-        let y = mix(sunk, -0.42 + 0.03 * (1.0 - down) * (1.0 - down), k);
+        let left = 1.0 - k;                    // how far down she still stands
+        let whole = min(left / 0.845, 1.0);    // 1 until the water reaches the chest
+        let began = ramp(0.0, 0.2, k);
+        let ground = min(0.51 - 1.1 * left, -0.42);
+        let over = max(b.y - 0.51, 0.0);       // dust over her head
         let off = b.xz + vec2<f32>(0.0, 0.05);
         let r = max(length(off), 1e-4);
-        let way = off / r;
-        // It has a wandering edge, as spilt water has.
-        let lobe = 0.80 + 0.45 * noise(vec3<f32>(way * 1.7 + 5.0, t * 0.15));
-        // The face smooths into a drop before it spreads: water has no nose, and
-        // no crease under the jaw. What is nearest the ground runs first.
-        let slump = mix(r, 0.40 * pow(clamp((0.51 - sunk) / 1.1, 0.0, 1.0), 0.42), ramp(0.02, 0.36, k) * (1.0 - dust));
-        let run = k * ramp(0.28, -0.34, y);
-        let q = way * mix(slump, mix(0.95 * sqrt(share(down)) * lobe, r * 2.5, dust), run) - vec2<f32>(0.0, 0.05);
-        return vec3<f32>(q.x, y, q.y);
+        // It turns as it goes down, as draining water does, which also winds what
+        // is left of the face into streaks.
+        let turn = 2.6 * ramp(0.16, 0.7, k) * min(down / max(left, 1e-3), 1.0);
+        let ct = cos(turn); let st = sin(turn);
+        let way = vec2<f32>(off.x * ct - off.y * st, off.x * st + off.y * ct) / r;
+        // The foot of the column, and the lip of water that climbs it.
+        let stem = mix(0.012, 0.19, ramp(0.0, 0.8, whole));
+        let lip = 0.12 * began * ramp(0.0, 0.4, left);
+        var y = ground + lip;
+        var q = 0.0;
+        if (down < left) {
+            // Longer as it thins, less what the lip lifts it: she only ever sinks.
+            let h = (1.1 * pow(max(whole, 1e-3), -0.26) - 0.9 * lip / max(left, 0.12)) * (left - down);
+            // Surface tension takes the features off and draws what is left into
+            // a peak: wide at the foot, thinning upwards to a soft point.
+            let c = down / max(left, 1e-3);
+            let peak = stem * (0.72 * pow(c, 0.55) + 0.28 * c * c) * (1.0 + 0.05 * sin(h * 15.0 + t * 6.0));
+            let drop_ = 0.235 * sqrt(1.0 - exp(-down / 0.09));
+            let smoothed = mix(r, drop_, ramp(0.12, 0.34, k));
+            let foot = exp(-h / 0.13) * began;
+            q = mix(mix(smoothed, stem, foot), peak, ramp(0.14, 0.50, k)) + lip * exp(-h / 0.10);
+            y += h;
+        } else {
+            let edge = stem + lip;
+            let ran = sqrt(edge * edge * began + 0.90 * max(share(down) - share(left), 0.0));
+            // It has a wandering edge, as spilt water has.
+            let lobe = 0.80 + 0.45 * noise(vec3<f32>(way * 1.7 + 5.0, t * 0.15));
+            q = mix(r, ran * mix(1.0, lobe, ramp(edge, edge + 0.3, ran)), began);
+            y = mix(b.y, ground + lip * exp(-max(ran - edge, 0.0) / 0.07), began);
+        }
+        q = mix(q, r * mix(2.5, 1.0, whole), ramp(0.0, 0.02, over));
+        let at = way * q - vec2<f32>(0.0, 0.05);
+        return vec3<f32>(at.x, y + over, at.y);
     }
     if (kind > 3.5) {
         let d = orbWay(b);

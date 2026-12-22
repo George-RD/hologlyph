@@ -26,17 +26,18 @@ fn fsBody(in: Glass, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
     let drawn = length(fwidth(in.world)) / max(length(fwidth(in.local)) * placeScale(), 1e-7);
     let away_ = ramp(0.04, 0.16, frame.warp.x);
     let sound = mix(1.0, ramp(3.4, 1.7, drawn) * ramp(0.10, 0.35, in.shade.x) * ramp(0.7, 0.95, length(in.normal)), away_);
-    // Water does not tear. The skin of a melting head clears all over at once.
+    // Water does not tear. What has drained is letters; what still stands is glass.
     let melting = frame.gate.x > 1.5 && frame.gate.x < 2.5;
     let held_ = select(gateOf(in.local, in.world, 0.5, frame.gate.z) * sound,
-        frame.gate.z * mix(1.0, ramp(0.7, 0.95, length(in.normal)), away_), melting);
+        frame.gate.z * mix(1.0, max(ramp(0.7, 0.95, length(in.normal)), 1.0 - features())
+            * ramp(0.03, -0.05, (0.51 - in.local.y) / 1.1 - (1.0 - frame.warp.x)), away_), melting);
     let hem = ramp(-0.49, -0.33, in.local.y);
     let solid = held_ * frame.counts.w;
     if (solid * hem < 0.06) { discard; }
     let toEye = normalize(frame.camera.xyz - in.world);
     var n = normalize(in.normal);
     // Drawn out, it is a thin sheet with two sides, not a head with an inside.
-    let sheet = frame.warp.x > 0.02 && length(in.normal) > 0.8;
+    let sheet = frame.warp.x > 0.02 && (length(in.normal) > 0.8 || (melting && features() < 0.5));
     let back = sheet && dot(n, toEye) < 0.0;
     if (back) { n = -n; }
     let facing = dot(n, toEye);
@@ -93,9 +94,9 @@ fn fsBody(in: Glass, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
     c += frame.tint.rgb * voiceAt(away * 1.7) * exp(-away * 5.0) * 0.045;
     c += frame.bolt.w * (1.0 - 0.85 * away_) * vec3<f32>(0.5, 0.55, 0.8) * (0.2 + 0.8 * max(dot(n, normalize(vec3<f32>(0.6, 0.5, 0.3))), 0.0));
     // Nostrils are holes, not highlights.
-    c *= ramp(0.008, 0.03, distance(vec3<f32>(abs(in.local.x), in.local.yz), vec3<f32>(0.015, 0.069, 0.295))) * 0.9 + 0.1;
+    c *= ramp(0.008, 0.03, distance(vec3<f32>(abs(in.local.x), in.local.yz), vec3<f32>(0.015, 0.069, 0.295))) * 0.9 * (1.0 - bare) + 0.1 + 0.9 * bare;
     // Past the lips, no anatomy: it falls away into the dark.
-    let inside = ramp(0.8, 0.5, length(in.normal));
+    let inside = ramp(0.8, 0.5, length(in.normal)) * (1.0 - bare);
     c = mix(c, vec3<f32>(0.006, 0.010, 0.020) + frame.tint.rgb * (0.006 + frame.sea.z * 0.03) * ramp(-0.09, -0.01, in.local.y), inside);
     // It gives its light up to the letters as it goes.
     c *= (1.0 - 0.7 * ramp(0.12, 0.7, frame.warp.x)) * select(1.0, 0.35, back);
