@@ -79,7 +79,7 @@ diff -ru a/parts/build.sh b/parts/build.sh
  for name in body post; do cat "$here/common.wgsl" "$here/$name.wgsl" > "$1/$name.wgsl"; done
 diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 --- a/parts/glyphs.wgsl	2026-12-23 20:03:57.293236095 +0000
-+++ b/parts/glyphs.wgsl	2026-12-23 20:03:57.364984511 +0000
++++ b/parts/glyphs.wgsl	2026-12-23 20:08:15.269114511 +0000
 @@ -5,10 +5,16 @@
  @group(0) @binding(5) var atlas: texture_2d<f32>;
  @group(0) @binding(6) var atlasSampler: sampler;
@@ -126,7 +126,18 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
      let home = placed(posed(seat.local));
      let on = ramp(0.35, 1.0, state.w);
      let world = mix(state.xyz, home, on);
-@@ -104,11 +117,42 @@
+@@ -95,20 +108,53 @@
+     if (bite) {
+         let lit = seat.open * (1.0 - 0.6 * frame.within.x);
+         let wrap = clamp((dot(n, normalize(vec3<f32>(-0.45, 0.45, 0.75))) + 0.4) / 1.4, 0.0, 1.0);
+-        skin = select(vec3<f32>(1.10, 1.13, 1.18) * (0.10 + wrap * wrap) + vec3<f32>(0.7) * gloss, vec3<f32>(0.42, 0.24, 0.33) * (0.15 + wrap), tongue) * lit * (0.88 + 0.2 * grain);
++        skin = select(vec3<f32>(1.10, 1.13, 1.18) * (0.10 + wrap * wrap) + vec3<f32>(0.7) * gloss, vec3<f32>(0.42, 0.24, 0.33) * (0.15 + wrap), tongue) * lit * (0.88 + 0.2 * grain) * select(1.7, 1.0, tongue);
+         // Unseen while the lips in front of them dissolve, then weather like the rest.
+-        skinCover = ramp(0.05, 0.35, facing) * plain;
++        skinCover = ramp(0.05, 0.35, facing) * plain * ramp(0.025, 0.09, max(skin.r, skin.b));
+     }
+     if (isEye) {
+         skinCover = presence * 0.55 * hash(instance + 41u);
          skin = frame.tint.rgb * 0.55 + vec3<f32>(0.16, 0.2, 0.26);
      }
  
@@ -157,6 +168,8 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +        if (behind) { skin *= mix(0.25, 0.42, accent) * vec3<f32>(0.85, 0.92, 1.25); skinCover *= ramp(0.046, 0.054, lid); }
 +        // Finer and further apart round the eyes, so each has to carry more light.
 +        skin = (skin + vec3<f32>(0.035, 0.040, 0.085) * socket * sky) * (1.0 + 1.3 * accent + 1.5 * socket);
++        // Unlit writing is not there, or it would be black print over her teeth and eyes.
++        skinCover *= ramp(0.002, 0.014, max(skin.r, max(skin.g, skin.b)));
 +    }
 +
      // In the weather.
@@ -170,7 +183,7 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
      let spark = step(0.965, hash(instance + 991u));
      var free = tinted * (0.26 + 0.13 * min(speed, 4.0) + spark * 1.8) * depth;
      free += vec3<f32>(0.8, 0.85, 1.0) * flash;
-@@ -139,7 +183,8 @@
+@@ -139,7 +185,8 @@
      let dir = seen / max(length(seen), 1e-4);
      let side = normalize(cross(toEye, dir + vec3<f32>(1e-5, 0.0, 0.0)));
      let size = frame.params.y;
@@ -180,7 +193,7 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
      let stretch = 1.0 + min(length(seen), 6.0) * 1.5 * fast;
      var ax = mix(lieR, dir * stretch, fast) * freeSize;
      var ay = mix(lieU, side * 0.62, fast) * freeSize;
-@@ -154,24 +199,46 @@
+@@ -154,24 +201,46 @@
      if (over.y < 0.0) { along = -along; over = -over; }
      var s = size * placeScale() * (0.92 + 0.14 * grain) * (1.0 - accent * 0.25) * (mix(0.72, 1.0, ramp(0.040, 0.058, lid)) + 0.16 * ramp(0.045, 0.065, lid) * ramp(0.11, 0.075, lid));
      if (bite) { s = size * placeScale() * 0.46; }
@@ -226,14 +239,14 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +    var cover = mix((0.75 + 0.2 * grain) * thin * loose, skinCover, look) * shown;
 +    // The line behind sits between two in front, larger, and is only ever her:
 +    // in the weather there is one of each letter.
-+    if (behind) { cover *= look; }
++    if (behind) { cover *= select(look, 0.0, bite); }
      // A stream seen under the sea floor of the frame would only be noise.
 -    out.colour = vec4<f32>(max(light, vec3<f32>(0.0)) * cover, cover * mix(0.12, 0.55, look));
 +    out.colour = vec4<f32>(max(light, vec3<f32>(0.0)) * cover, cover * mix(0.12, 0.95, look));
      if (cover < 0.004) { out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
      return out;
  }
-@@ -180,7 +247,15 @@
+@@ -180,7 +249,15 @@
  fn fsGlyph(in: Ink) -> @location(0) vec4<f32> {
      // Small writing covers many texels a pixel: average them, or it shimmers.
      let dx = dpdx(in.uv) * 0.25; let dy = dpdy(in.uv) * 0.25;
@@ -327,7 +340,7 @@ diff -ru a/parts/letters.wgsl b/parts/letters.wgsl
      seat.normal = n / max(seat.relief, 1e-4);
 diff -ru a/parts/stage.as b/parts/stage.as
 --- a/parts/stage.as	2026-12-23 20:03:57.312220773 +0000
-+++ b/parts/stage.as	2026-12-23 20:03:57.385101727 +0000
++++ b/parts/stage.as	2026-12-23 20:08:15.271047499 +0000
 @@ -73,10 +73,11 @@
  }
  
@@ -418,7 +431,7 @@ diff -ru a/parts/stage.as b/parts/stage.as
          const unit: f32 = 2.0 / 32767.0;
          let line = 0;
          for (let i = 0; i < n; i++) {
-@@ -252,11 +276,18 @@
+@@ -252,11 +276,26 @@
                  glyphData[o] = 1;
                  glyphData[o + 3] = <f32>i;
              }
@@ -427,6 +440,14 @@ diff -ru a/parts/stage.as b/parts/stage.as
 -                instances[i * 8 + 4 + k] = glyphData[o + k];
 -            }
          }
++        // A line runs round and meets its own beginning. Leave a gap there, or two
++        // halves of different words read as one.
++        for (let l = 0; l < lineCount; l++) {
++            let from = <i32>lines[l * 5], long = <i32>lines[l * 5 + 1];
++            if (long < 40) continue;
++            for (let i = from + long - 1; i > from + long - 14 && glyphData[i * 4 + 2] >= 0; i--) glyphData[i * 4 + 2] = -1;
++            for (let i = from; i < from + 14 && glyphData[i * 4 + 2] >= 0; i++) glyphData[i * 4 + 2] = -1;
++        }
 +        for (let i = 0; i < this.splats; i++) {
 +            let o = (n + i) * 4;
 +            rowData[o] = <f32>i;
@@ -441,7 +462,7 @@ diff -ru a/parts/stage.as b/parts/stage.as
          this.weights = new Float32Array(this.shapes);
  
          let size = this.vertices * 6;
-@@ -291,7 +322,25 @@
+@@ -291,7 +330,25 @@
          this.meshBuffer = new GPUBuffer(BufferUsage.vertex, <u32>(size * 4), this.meshLive.buffer);
          this.shadeBuffer = new GPUBuffer(BufferUsage.vertex, <u32>(this.vertices * 16), shade.buffer, true);
          this.indexBuffer = new GPUBuffer(BufferUsage.index, <u32>(this.indices * 4), index.buffer, true);
@@ -468,7 +489,7 @@ diff -ru a/parts/stage.as b/parts/stage.as
          this.ubo = new GPUBuffer(BufferUsage.uniform, <u32>(UBO_FLOATS * 4));
          this.linear = new GPUSampler(Filter.linear, Filter.linear, Filter.linear, WrapMode.clampToEdge, WrapMode.clampToEdge);
          this.atlas = context.image("atlas");
-@@ -321,9 +370,9 @@
+@@ -321,9 +378,9 @@
          this.canvas = canvas;
  
          let glyphLayout = new GPUVertexBufferLayout();
@@ -480,7 +501,7 @@ diff -ru a/parts/stage.as b/parts/stage.as
          let meshLayout = new GPUVertexBufferLayout();
          meshLayout.stride = 24;
          meshLayout.attributes = [new GPUVertexAttribute(VertexFormat.float3, 0, 0), new GPUVertexAttribute(VertexFormat.float3, 1, 12)];
-@@ -334,7 +383,7 @@
+@@ -334,7 +391,7 @@
  
          this.simPipe = this.pipe(sim, "vsSim", "fsSim", f32x4, 0, 0, []);
          this.glyphPipe = this.pipe(glyphs, "vsGlyph", "fsGlyph", HDR, 1, 1, [glyphLayout]);
@@ -489,7 +510,7 @@ diff -ru a/parts/stage.as b/parts/stage.as
          this.eyePipe = this.pipe(body, "vsEye", "fsEye", HDR, 1, 2, []);
          this.boltPipe = this.pipe(body, "vsBolt", "fsBolt", HDR, 2, 1, []);
          this.downPipe = this.pipe(post, "vsPost", "fsDown", HDR, 0, 0, []);
-@@ -377,11 +426,12 @@
+@@ -377,11 +434,12 @@
                  new GPUBindGroupTexture(1, this.anchorTex!.view()), new GPUBindGroupTexture(2, this.normalTex!.view()),
                  new GPUBindGroupTexture(3, this.posView[k]), new GPUBindGroupTexture(4, this.velView[k]),
                  new GPUBindGroupTexture(5, this.rowTex!.view()), new GPUBindGroupTexture(6, this.glyphTex!.view()),
@@ -503,7 +524,7 @@ diff -ru a/parts/stage.as b/parts/stage.as
              ], [new GPUBindGroupSampler(6, linear)]));
          }
          this.bodyGroup = new GPUBindGroup(this.bodyPipe!.getBindGroupLayout(0), [frame]);
-@@ -437,6 +487,83 @@
+@@ -437,6 +495,83 @@
          }
          this.anchorTex!.upload(region, live.buffer);
          this.meshBuffer!.update(0, mesh.buffer);
@@ -587,7 +608,7 @@ diff -ru a/parts/stage.as b/parts/stage.as
      }
  
      pass(target: GPUTextureView?, load: LoadOp, depth: bool): GPURenderPass {
-@@ -487,9 +614,7 @@
+@@ -487,9 +622,7 @@
  
          let scene = this.pass(this.hdrView, LoadOp.clear, true);
          if (u[GATE + 2] > 0) {
@@ -598,7 +619,7 @@ diff -ru a/parts/stage.as b/parts/stage.as
              scene.setPipeline(this.bodyPipe!);
              scene.setBindGroup(0, this.bodyGroup!);
              scene.setVertexBuffer(0, this.meshBuffer!);
-@@ -505,7 +630,7 @@
+@@ -505,7 +638,7 @@
          scene.setPipeline(this.glyphPipe!);
          scene.setBindGroup(0, this.glyphGroups[this.side]);
          scene.setVertexBuffer(0, this.glyphBuffer!);
