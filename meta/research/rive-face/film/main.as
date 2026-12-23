@@ -71,7 +71,8 @@ export class Main extends Stage {
         let i = <i32>(t * 60);
         for (let k = 0; k < 15; k++) face.says[k] = i >= 0 && i * 16 + 15 < this.speech.length ? this.speech[i * 16 + k] : 0;
         let voice = this.energy(t);
-        this.nod += (voice - this.nod) * (1 - Mathf.exp(-dt * 7));
+        let poise = face.poise;
+        poise.move(dt, voice);
 
         // What it feels, by the clock: a smile here, a raised brow there.
         let brows = track(t, [4.8, 0, 5.3, 0.5, 6.2, 0.1, 6.8, 0.3, 8, 0, 8.6, 0.35, 23.3, 0, 23.9, 0.4, 25, 0.05, 25.9, 0.3, 27, 0, 34, 0.1, 34.6, 0.45, 36, 0.25, 38.7, 0, 39.2, 0.5, 40.4, 0.15]);
@@ -81,16 +82,16 @@ export class Main extends Stage {
         for (let k = 0; k < BLINKS.length; k++) if (t >= BLINKS[k] && t - dt < BLINKS[k]) face.blink();
 
         // The head: always a little alive, leaning into what it says.
-        let yaw = wander(t, 1.3) * 0.075 + track(t, [4.4, 0.0, 5.4, 0.08, 7, -0.09, 8.3, 0.05, 9.4, 0.3, 21, 0.3, 23.4, -0.05, 24.6, 0.1, 26, -0.08, 27.4, 0, 33.2, -0.1, 34.6, 0.02, 35.6, 0.2, 36.2, 0.42, 37.7, 0.42, 37.8, -0.2, 39.2, 0.03, 41, -0.04]);
-        let pitch = wander(t, 4.7) * 0.03 + this.nod * 0.055 + track(t, [3.4, 0.24, 5, 0.0, 9, 0, 9.6, -0.1, 21, -0.1, 23.4, 0.02, 27, 0, 28.4, 0.2, 29.6, 0.2, 31.6, 0.2, 33.2, 0, 38, 0.06, 39.2, 0]);
-        let roll = wander(t, 8.1) * 0.035 + track(t, [5, 0, 7, 0.05, 8.6, -0.04, 23.5, -0.03, 26, 0.05, 27, 0, 34.5, -0.05, 36, 0.04, 38, 0, 40.6, -0.07]);
-        let breath = Mathf.sin(t * 1.55);
+        let yaw = poise.yaw * 0.6 + track(t, [4.4, 0.0, 5.4, 0.08, 7, -0.09, 8.3, 0.05, 9.4, 0.3, 21, 0.3, 23.4, -0.05, 24.6, 0.1, 26, -0.08, 27.4, 0, 33.2, -0.1, 34.6, 0.02, 35.6, 0.2, 36.2, 0.42, 37.7, 0.42, 37.8, -0.2, 39.2, 0.03, 41, -0.04]);
+        let pitch = poise.pitch + track(t, [3.4, 0.24, 5, 0.0, 9, 0, 9.6, -0.1, 21, -0.1, 23.4, 0.02, 27, 0, 28.4, 0.2, 29.6, 0.2, 31.6, 0.2, 33.2, 0, 38, 0.06, 39.2, 0]);
+        let roll = poise.roll * 0.6 + track(t, [5, 0, 7, 0.05, 8.6, -0.04, 23.5, -0.03, 26, 0.05, 27, 0, 34.5, -0.05, 36, 0.04, 38, 0, 40.6, -0.07]);
+        let breath = Mathf.sin(t * 1.55) + poise.chest;
         this.set4(HEAD, yaw, pitch, roll, breath);
         // The eyes hold yours while the head moves about them, with small darts.
         let toward = track(t, [35.0, 0, 35.25, 0.42, 37.6, 0.42, 37.7, 0]);
-        let gaze = pitch * 0.9 + face.dartY;
-        face.move(w, dt, voice, track(t, SHUT), gaze);
-        this.set4(GAZE, toward * 1.5 - yaw + face.dartX, gaze, 0.95 + voice * 0.35, 0.35 + wander(t, 2) * 0.3);
+        let gaze = pitch * 0.9 + poise.eyeY;
+        face.move(w, dt, track(t, SHUT), gaze);
+        this.set4(GAZE, toward * 1.5 - yaw + poise.eyeX, gaze, 0.95 + poise.glow * 0.2, 0.35 + wander(t, 2) * 0.3);
 
         let cx = track(t, CAM_X);
         let cy = track(t, CAM_Y);

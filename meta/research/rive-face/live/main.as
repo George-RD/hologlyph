@@ -13,6 +13,7 @@ import {
     VOICE, STORM, WIND, MELT, ORB, WARP,
 } from "./stage";
 import { Face } from "./face";
+import { Weight } from "./poise";
 
 // What it can be.
 const FACE: i32 = 0, BREEZE: i32 = 1, TEMPEST: i32 = 2, WATER: i32 = 3, LISTEN: i32 = 4, THINK: i32 = 5;
@@ -89,6 +90,8 @@ export class Main extends Stage {
     pastAt: i32 = 0;
     pastDue: f32 = 0;
     face: Face = new Face();
+    turnX: Weight = new Weight();
+    turnY: Weight = new Weight();
     eyeX: f32 = 0;
     eyeY: f32 = 0;
     gazeX: f32 = 0;
@@ -313,14 +316,16 @@ export class Main extends Stage {
         let talking = this.stale < 0.6;
         let face = this.face;
         for (let i = 0; i < 15; i++) face.says[i] = talking ? Mathf.min(1, Mathf.max(0, this.num(this.mouth[i], 0))) : 0;
-        let voice = face.voice;
-        this.nod += (voice - this.nod) * (1 - Mathf.exp(-dt * 7));
+        let poise = face.poise;
+        poise.move(dt, talking ? spoken : 0);
+        let voice = poise.loud;
         // The voice's last moments, a sixtieth apart, for the light it sends out.
         this.pastDue += dt;
         while (this.pastDue >= 1.0 / 60.0) {
             this.pastDue -= 1.0 / 60.0;
             this.pastAt = (this.pastAt + 1) & 63;
-            this.past[this.pastAt] = voice;
+            // By the phrase more than the syllable, or the whole face flickers.
+            this.past[this.pastAt] = poise.glow * 0.45 + voice * 0.12;
         }
 
         // The camera steps back a little to take the weather in, unless this is
@@ -338,25 +343,25 @@ export class Main extends Stage {
         // it faces whoever is watching.
         let lx = Mathf.min(1, Mathf.max(-1, this.num(this.lookX, 0)));
         let ly = Mathf.min(1, Mathf.max(-1, this.num(this.lookY, 0)));
-        this.gazeX += (lx - this.gazeX) * (1 - Mathf.exp(-dt * 4));
-        this.gazeY += (ly - this.gazeY) * (1 - Mathf.exp(-dt * 4));
+        this.gazeX = this.turnX.to(lx, 0.36, dt);
+        this.gazeY = this.turnY.to(ly, 0.36, dt);
         let atX = over ? this.thereX : this.hereX;
         let atY = over ? this.thereY : this.hereY;
         let faceX = Mathf.atan2(-atX, cz);
         let faceY = Mathf.atan2(atY, cz);
         // While travelling it turns to go, and arrives turned the other way.
         let lead: f32 = travel ? Mathf.min(1, Mathf.max(-1, (this.thereX - this.hereX) * 1.5)) * 0.35 * (over ? -(1 - ease(1.8, 2.7, this.since)) : ease(0, 0.4, this.since)) : 0;
-        let yaw = wander(t, 1.3) * 0.075 + this.gazeX * 0.42 + faceX + lead;
-        let pitch = wander(t, 4.7) * 0.03 + this.nod * 0.035 + face.beat * 0.045 + this.gazeY * 0.22 + faceY - (this.phase == LEAVING && this.front != MELT ? 0.1 * ease(0, 0.8, this.since) : 0);
-        let roll = wander(t, 8.1) * 0.035 + face.feels[9] + (chance(face.beats * 5.3) - 0.5) * 0.05 * face.beat;
-        this.set4(HEAD, yaw, pitch, roll, Mathf.sin(t * 1.55));
+        let yaw = poise.yaw + this.gazeX * 0.42 + faceX + lead;
+        let pitch = poise.pitch + this.gazeY * 0.22 + faceY - (this.phase == LEAVING && this.front != MELT ? 0.1 * ease(0, 0.8, this.since) : 0);
+        let roll = poise.roll + face.feels[9];
+        this.set4(HEAD, yaw, pitch, roll, Mathf.sin(t * 1.55) + poise.chest);
         // The eyes hold what they are on while the head moves about them.
         this.eyeX += (lx - this.eyeX) * (1 - Mathf.exp(-dt * 26));
         this.eyeY += (ly - this.eyeY) * (1 - Mathf.exp(-dt * 26));
-        let gaze = (pitch - faceY) * 0.9 - this.eyeY * 0.45 + face.dartY;
-        face.move(w, dt, talking ? spoken : 0, this.shut, gaze);
-        this.set4(GAZE, this.eyeX * 0.75 - (yaw - faceX) + face.dartX, gaze,
-            0.95 + voice * 0.35, 0.35 + wander(t, 2) * 0.3);
+        let gaze = (pitch - faceY) * 0.9 - this.eyeY * 0.45 + poise.eyeY;
+        face.move(w, dt, this.shut, gaze);
+        this.set4(GAZE, this.eyeX * 0.75 - (yaw - faceX) + poise.eyeX, gaze,
+            0.95 + poise.glow * 0.2, 0.35 + wander(t, 2) * 0.3);
 
         // The wind draws it out towards where it is going, and from where it was.
         let gx: f32 = 1, gy: f32 = 0.12;

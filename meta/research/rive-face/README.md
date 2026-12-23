@@ -46,8 +46,8 @@ libX11), `flite`, ffmpeg, and Python 3 with numpy, trimesh and embreex.
 5. Copy `v2/atlas.png` into `parts/` and `v2/speech.bin` into `film/`.
 6. `python3 fetch-scan.py <repo> ict` fetches the scan, checking each file.
    `python3 parts/muscles.py v2 ict v3` gives the head its muscles; `python3 parts/sculpt.py v3 raw` reshapes it and
-   bakes its light; `python3 parts/check-lips.py raw v2/speech.bin` checks that
-   speech closes the lips and never crosses them;
+   bakes its light; `sh perform.sh raw v2/speech.bin` checks that speech closes
+   the lips and never crosses them;
    `python3 parts/pack.py raw parts/face.bin` packs it.
 7. `sh parts/build.sh live` (or `film`) fills in the project. Then, in that
    folder, `rive . --verify`, or `rive .` for a live window.
@@ -63,5 +63,5 @@ writes to the live head and saves the frames.
 Where to change things: how it gets from one state to another is `decide()` in
 `live/main.as`; the shape of the face is `shape()` in `parts/sculpt.py`; what each sound asks of
 the mouth and what each mood is made of are the tables at the top of
-`parts/face.as`; what
+`parts/face.as`; how the head and eyes behave as she talks is `parts/poise.as`; what
 the head bends into is `bend()` in `parts/common.wgsl`; the weather is `parts/sim.wgsl`; the look is `parts/glyphs.wgsl` and `parts/body.wgsl`.

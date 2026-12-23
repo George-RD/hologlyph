@@ -9,14 +9,15 @@ import numpy as np
 script, out, size = sys.argv[1:4]
 frames = sys.argv[4] if len(sys.argv) > 4 else ''
 every = int(sys.argv[5]) if len(sys.argv) > 5 else 1
+FPS = int(os.environ.get('FPS', 30))
 VISEMES = 'sil aa ee ih oh ou pp ff th dd kk ch ss nn rr'.split()
 speech = np.fromfile(os.environ.get('SPEECH', 'v2/speech.bin'), '<f4').reshape(-1, 16)
 plan = json.load(open(script)); end = plan[-1][0]
 lines = [f'viewport={size}']; said = None; last = {}; at = 0
 def put(path, value):
     if last.get(path) != value: lines.append(f'data {path}={value}'); last[path] = value
-for f in range(int(end * 30)):
-    t = f / 30
+for f in range(int(end * FPS)):
+    t = f / FPS
     while at < len(plan) and plan[at][0] <= t + 1e-6:
         for key, value in plan[at][1].items():
             if key == 'say': said = (t, *value)
@@ -28,6 +29,6 @@ for f in range(int(end * 30)):
         for v, w in zip(VISEMES, now): put('mouth/' + v, round(float(w), 3))
         put('voice', round(float(now[15]), 3))
         if over: said = None
-    lines.append('advance=33.33333ms')
+    lines.append(f'advance={1000 / FPS:.5f}ms')
     if frames and f % every == 0: lines.append(f'screenshot={frames}/f{f:04d}.png')
-lines.append('quit'); open(out, 'w').write('\n'.join(lines) + '\n'); print(int(end * 30), 'frames')
+lines.append('quit'); open(out, 'w').write('\n'.join(lines) + '\n'); print(int(end * FPS), 'frames')
