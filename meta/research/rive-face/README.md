@@ -72,3 +72,17 @@ Where to change things: how it gets from one state to another is `decide()` in
 the mouth and what each mood is made of are the tables at the top of
 `parts/face.as`; how the head and eyes behave as she talks is `parts/poise.as`; what
 the head bends into is `bend()` in `parts/common.wgsl`; the weather is `parts/sim.wgsl`; the look is `parts/glyphs.wgsl` and `parts/body.wgsl`.
+
+## The head with no surface
+
+`splats/` makes the same head out of letters alone, fitted as Gaussian splats are. It is a fork: a patch over `parts`, `live` and `film`. Run it on a copy of this folder.
+
+```sh
+patch -p1 < splats/letters-only.patch
+cd splats                                                  # numpy, numba, scipy, trimesh, embreex, Pillow
+python paint.py <head dir> targets.npz                     # pictures to learn from, about a minute
+python splat.py <head dir> targets.npz ../parts/atlas.png fit.npz   # about a minute and a half on four cores
+python dress.py <head dir> fit.npz ../parts/atlas.png ../parts      # writes splats.bin and adds to the atlas
+```
+
+`<head dir>` is the one `pack.py` reads. Give `dress.py` the original atlas each time.
