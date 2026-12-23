@@ -73,6 +73,7 @@ export class Face {
     stick: f32 = 1;            // how far the corners are still held together
     clock: f32 = 0;
     blinkAt: f32 = 2.4;
+    blunk: f32 = -9;           // when the last one ended
 
     constructor() {
         for (let i = 0; i < PARTS; i++) this.parts[i] = new Weight();
@@ -93,7 +94,7 @@ export class Face {
         w.fill(0);
         let p = this.parts;
         let poise = this.poise;
-        if (poise.blinks && t < this.blinkAt) this.blinkAt = t;
+        if (poise.blinks && t < this.blinkAt && t > this.blunk + 2) this.blinkAt = t;
         let says = this.says;
 
         // The mouth. Each part heads for what the sounds together ask of it.
@@ -161,7 +162,8 @@ export class Face {
         let down = unit(-gaze / 0.45), up = unit(gaze / 0.35);
         if (t > this.blinkAt + 0.26) {
             // Now and then twice.
-            this.blinkAt = t + (chance(t) < 0.16 ? <f32>0.06 : 1.4 + chance(t + 5) * 4.2);
+            this.blinkAt = t + (chance(t) < 0.12 && t > this.blunk + 0.6 ? <f32>0.06 : 2.4 + chance(t + 5) * 3.8);
+            this.blunk = t;
         }
         let d = t - this.blinkAt;
         if (d > 0) shut = Mathf.max(shut, d < 0.075 ? ramp(0, 0.075, d) : 1 - ramp(0.10, 0.26, d));
