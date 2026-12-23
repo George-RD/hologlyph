@@ -68,6 +68,7 @@ export class Poise {
     near: Weight = new Weight();
     far: Weight = new Weight();
     base: Weight = new Weight();
+    lively: Weight = new Weight();
 
     /** Take up a new way of holding the head, `size` of the usual change. */
     shift(size: f32, takes: f32): void {
@@ -80,7 +81,7 @@ export class Poise {
         // The head tips the way it turns, more often than not.
         this.aimRoll = (chance(n + 3) < 0.7 ? -side : side) * between(n + 4, 0.01, 0.055) * size;
         this.takes = takes * between(n + 5, 0.85, 1.25);
-        this.shiftAt = this.clock + (this.speaking ? between(n + 6, 1.3, 3.0) : between(n + 6, 2.6, 6.0));
+        this.shiftAt = this.clock + (this.speaking ? between(n + 6, 0.9, 2.1) : between(n + 6, 2.2, 4.6));
     }
     nod(by: f32, takes: f32): void {
         this.nodAt = this.clock; this.nodBy = by; this.nodTakes = takes;
@@ -99,7 +100,7 @@ export class Poise {
             // A phrase begins: draw itself up, and half the time look off for
             // a moment, as people do to find the words.
             this.speaking = true;
-            this.shift(1, 0.5);
+            this.shift(1, 0.7);
             if (chance(this.n * 3.3) < 0.45) {
                 this.away = t + between(this.n * 4.1, 0.5, 1.0);
                 this.toX = (this.aimYaw > 0 ? <f32>1 : <f32>-1) * between(this.n * 2.9, 0.12, 0.22);
@@ -109,11 +110,11 @@ export class Poise {
         } else if (this.speaking && this.quiet > 0.28) {
             // And ends: come back, settle, and blink.
             this.speaking = false;
-            this.shift(0.45, 0.6);
+            this.shift(0.45, 0.9);
             this.blinks = true;
             if (t > this.nodAt + this.nodTakes) this.nod(0.45, 0.95);
         } else if (t > this.shiftAt) {
-            this.shift(this.speaking ? 0.9 : 0.6, this.speaking ? 0.62 : 0.95);
+            this.shift(this.speaking ? 0.9 : 0.6, this.speaking ? 0.85 : 1.3);
             if (chance(this.n * 6.1) < 0.35) this.blinks = true;
         }
 
@@ -125,11 +126,13 @@ export class Poise {
         this.beat = stroke((t - this.nodAt) / this.nodTakes) * this.nodBy;
 
         // Never quite still, but slower than anything that could be a gesture.
-        let idle = Mathf.sin(t * 0.61 + 1.3) * 0.6 + Mathf.sin(t * 1.07 + 3.0) * 0.4;
-        let idly = Mathf.sin(t * 0.53 + 4.7) * 0.6 + Mathf.sin(t * 0.97 + 1.0) * 0.4;
-        this.yaw = this.a.to(this.aimYaw, this.takes, dt) + idle * 0.016;
-        this.pitch = this.b.to(this.aimPitch, this.takes * 0.9, dt) + this.beat * 0.062 + idly * 0.010;
-        this.roll = this.c.to(this.aimRoll, this.takes * 1.15, dt) + idle * idly * 0.012 + this.beat * this.lean * 0.012;
+        // More so while speaking, when a person's head hardly ever stops.
+        let life: f32 = <f32>0.55 + <f32>0.45 * this.lively.to(this.speaking ? <f32>1 : <f32>0, 0.8, dt);
+        let idle = (Mathf.sin(t * 1.31 + 1.3) * 0.45 + Mathf.sin(t * 2.17 + 3.0) * 0.32 + Mathf.sin(t * 0.61) * 0.45) * life;
+        let idly = (Mathf.sin(t * 1.13 + 4.7) * 0.45 + Mathf.sin(t * 2.51 + 1.0) * 0.32 + Mathf.sin(t * 0.53 + 2.0) * 0.45) * life;
+        this.yaw = this.a.to(this.aimYaw, this.takes, dt) + idle * 0.024;
+        this.pitch = this.b.to(this.aimPitch, this.takes * 0.9, dt) + this.beat * 0.062 + idly * 0.016;
+        this.roll = this.c.to(this.aimRoll, this.takes * 1.15, dt) + (idly * 0.6 - idle * 0.4) * 0.014 + this.beat * this.lean * 0.012;
         this.chest = this.air.to(this.speaking ? 0.5 : 0, 0.35, dt);
 
         // Eyes go in quick steps with rests between. They stay on whoever is
