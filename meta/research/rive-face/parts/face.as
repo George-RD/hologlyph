@@ -12,29 +12,29 @@ export const JAW: i32 = 0, SEAL: i32 = 1, PRESS: i32 = 2, TUCK: i32 = 3, FUNNEL:
     STRETCH: i32 = 8, DIMPLE: i32 = 9, FROWN: i32 = 10, UPPER: i32 = 11, LOWER: i32 = 12, SHRUG: i32 = 13, ZIP: i32 = 14, SWAY: i32 = 15,
     BLINK_L: i32 = 16, BLINK_R: i32 = 17, ARC_L: i32 = 18, ARC_R: i32 = 19, SQUINT_L: i32 = 20, SQUINT_R: i32 = 21, WIDE: i32 = 22,
     DOWN: i32 = 23, UP: i32 = 24, CHEEK_L: i32 = 25, CHEEK_R: i32 = 26, FROWN_IN: i32 = 27, BROW_IN: i32 = 28, BROW_L: i32 = 29,
-    BROW_R: i32 = 30, SNEER: i32 = 31;
+    BROW_R: i32 = 30, SNEER: i32 = 31, TONGUE: i32 = 32;
 
 // What each sound asks for.  jaw   press tuck  funnel pucker smile stretch dimple upper lower shrug
 const ASKS: StaticArray<f32> = [
     /* sil */ 0.00, 0.0, 0.0, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00,
-    /* aa  */ 0.54, 0.00, 0.00, 0.00, 0.00, 0.00, 0.12, 0.00, 0.12, 0.20, 0.00,
-    /* ee  */ 0.11, 0.00, 0.00, 0.00, 0.00, 0.60, 0.14, 0.30, 0.20, 0.24, 0.00,
-    /* ih  */ 0.22, 0.00, 0.00, 0.00, 0.00, 0.25, 0.10, 0.15, 0.12, 0.18, 0.00,
-    /* oh  */ 0.32, 0.00, 0.00, 0.70, 0.55, 0.00, 0.00, 0.00, 0.00, 0.05, 0.00,
-    /* ou  */ 0.11, 0.00, 0.00, 0.30, 1.20, 0.00, 0.00, 0.00, 0.00, 0.05, 0.00,
-    /* pp  */ 0.04, 1.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.06,
-    /* ff  */ 0.08, 0.00, 1.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.06, 0.00, 0.00,
-    /* th  */ 0.19, 0.00, 0.00, 0.00, 0.00, 0.00, 0.08, 0.00, 0.10, 0.18, 0.00,
-    /* dd  */ 0.15, 0.00, 0.00, 0.00, 0.00, 0.10, 0.00, 0.14, 0.08, 0.16, 0.00,
-    /* kk  */ 0.24, 0.00, 0.00, 0.00, 0.00, 0.05, 0.05, 0.10, 0.08, 0.12, 0.00,
-    /* ch  */ 0.05, 0.00, 0.00, 0.48, 0.40, 0.00, 0.00, 0.00, 0.04, 0.05, 0.00,
-    /* ss  */ 0.05, 0.00, 0.00, 0.00, 0.00, 0.34, 0.10, 0.24, 0.14, 0.24, 0.00,
-    /* nn  */ 0.14, 0.00, 0.00, 0.00, 0.00, 0.08, 0.00, 0.12, 0.07, 0.14, 0.00,
-    /* rr  */ 0.12, 0.00, 0.00, 0.34, 0.50, 0.00, 0.00, 0.00, 0.04, 0.06, 0.00,
+    /* aa  */ 0.48, 0.00, 0.00, 0.00, 0.00, 0.05, 0.12, 0.00, 0.45, 0.75, 0.00,
+    /* ee  */ 0.20, 0.00, 0.00, 0.00, 0.00, 0.75, 0.30, 0.30, 0.32, 1.45, 0.00,
+    /* ih  */ 0.14, 0.00, 0.00, 0.00, 0.00, 0.35, 0.16, 0.15, 0.50, 0.80, 0.00,
+    /* oh  */ 0.23, 0.00, 0.00, 0.31, 0.80, 0.00, 0.00, 0.00, 0.00, 0.02, 0.00,
+    /* ou  */ 0.05, 0.00, 0.00, 0.18, 1.08, 0.00, 0.00, 0.00, 0.00, 0.06, 0.00,
+    /* pp  */ 0.02, 1.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.04,
+    /* ff  */ 0.03, 0.00, 1.00, 0.00, 0.00, 0.05, 0.00, 0.00, 0.10, 0.00, 0.22,
+    /* th  */ 0.10, 0.00, 0.00, 0.00, 0.00, 0.10, 0.08, 0.00, 0.32, 0.35, 0.00,
+    /* dd  */ 0.03, 0.00, 0.00, 0.00, 0.00, 0.18, 0.04, 0.10, 0.52, 0.40, 0.04,
+    /* kk  */ 0.18, 0.00, 0.00, 0.00, 0.00, 0.12, 0.06, 0.10, 0.45, 0.85, 0.00,
+    /* ch  */ 0.01, 0.00, 0.00, 0.45, 0.35, 0.00, 0.00, 0.00, 0.30, 0.35, 0.03,
+    /* ss  */ 0.00, 0.00, 0.00, 0.00, 0.00, 0.40, 0.20, 0.20, 0.38, 0.45, 0.02,
+    /* nn  */ 0.07, 0.00, 0.00, 0.00, 0.00, 0.15, 0.02, 0.10, 0.45, 0.60, 0.00,
+    /* rr  */ 0.05, 0.00, 0.00, 0.18, 0.56, 0.00, 0.00, 0.00, 0.15, 0.04, 0.00,
 ];
 const PARTS: i32 = 11;
 // How long each takes to get there, in seconds. The jaw is bone, the lips are not.
-const TAKES: StaticArray<f32> = [0.098, 0.024, 0.032, 0.062, 0.062, 0.070, 0.062, 0.062, 0.048, 0.048, 0.060];
+const TAKES: StaticArray<f32> = [0.066, 0.020, 0.024, 0.036, 0.036, 0.040, 0.036, 0.036, 0.024, 0.024, 0.028];
 
 // What each mood is made of.
 //                          smile  lop  browIn browOut lift1 frownIn squint wide frown tilt
@@ -68,6 +68,8 @@ export class Face {
     poise: Poise = new Poise();
     parts: StaticArray<Weight> = new StaticArray<Weight>(PARTS);
     moods: StaticArray<Weight> = new StaticArray<Weight>(FEELS);
+    tongue: f32 = 0;           // its tip: 0 at rest, 1 behind the upper teeth
+    tip: Weight = new Weight();
     open: Weight = new Weight();   // how open and how round the mouth has lately been:
     rounds: Weight = new Weight(); // the cheeks do not jump with every syllable
     stick: f32 = 1;            // how far the corners are still held together
@@ -105,8 +107,9 @@ export class Face {
             if (k == 1) to = ramp(0.18, 0.5, to);
             to = Mathf.min(1.3, to);
             // Lips meet fast and part a little slower.
-            p[k].to(to, k == 1 && to < p[1].x ? <f32>0.050 : TAKES[k], dt);
+            p[k].to(to, k == 1 && to < p[1].x ? <f32>0.028 : TAKES[k], dt);
         }
+        this.tongue = this.tip.to(unit(says[8] * 1.2 + says[9] * 1.6 + says[13] * 1.6), 0.05, dt);
         // Loud speech opens wider.
         let jaw = p[0].x * (0.88 + 0.24 * poise.loud);
         // Closing wins, whatever the jaw is still doing: the lips meet over it.
@@ -114,14 +117,14 @@ export class Face {
         let press = unit(p[1].x * 1.15);
         let tuck = p[2].x * (1 - press);
         let free: f32 = 1 - press;
-        let apart = ramp(0.03, 0.10, jaw + (p[8].x + p[9].x) * 0.10) * free;
+        let apart = ramp(0.02, 0.08, jaw + (p[8].x + p[9].x) * 0.14) * free;
         this.stick += ((apart > 0.5 ? 0 : 1) - this.stick) * (1 - Mathf.exp(-dt / <f32>(apart > 0.5 ? 0.085 : 0.03)));
-        let seal = Mathf.max(1 - apart, tuck * 0.55);
+        let seal = Mathf.max(1 - apart, tuck * 0.9);
         w[JAW] = jaw;
         w[SEAL] = jaw * seal * 0.9;
         w[ZIP] = jaw * (1 - seal) * this.stick * 0.8;
         w[PRESS] = press;
-        w[TUCK] = tuck * 0.7;
+        w[TUCK] = tuck * 0.55;
         w[FUNNEL] = p[3].x * (1 - press * 0.9);
         w[PUCKER] = p[4].x * (1 - press * 0.75);
         w[STRETCH] = p[6].x * free;

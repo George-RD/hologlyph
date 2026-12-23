@@ -53,7 +53,10 @@ fn vsGlyph(
     let rim = pow(1.0 - clamp(facing, 0.0, 1.0), 3.0) * ramp(-0.6, 0.2, n.y);
     let relief = seat.relief * seat.relief;
     let accent = clamp(seat.tone - 1.0, 0.0, 1.0) * plain;
-    let presence = clamp(seat.tone, 0.0, 1.0);
+    // Teeth are marked -1, the tongue -0.5.
+    let bite = seat.tone < -0.02;
+    let tongue = seat.tone > -0.6;
+    let presence = select(clamp(seat.tone, 0.0, 1.0), 1.0, bite);
     let mouth = vec3<f32>(0.0, -0.025, 0.29);
     let away = distance(seat.local, mouth);
     let eyeAt = select(frame.eyeL.xyz, frame.eyeR.xyz, seat.local.x > 0.0);
@@ -89,6 +92,13 @@ fn vsGlyph(
     var skinCover = ramp(0.02, 0.3, facing) * presence * hem;
     // Nostrils are holes; nothing is written across them.
     skinCover *= ramp(0.012, 0.030, distance(vec3<f32>(abs(seat.local.x), seat.local.yz), vec3<f32>(0.015, 0.069, 0.295)));
+    if (bite) {
+        let lit = seat.open * (1.0 - 0.6 * frame.within.x);
+        let wrap = clamp((dot(n, normalize(vec3<f32>(-0.45, 0.45, 0.75))) + 0.4) / 1.4, 0.0, 1.0);
+        skin = select(vec3<f32>(1.10, 1.13, 1.18) * (0.10 + wrap * wrap) + vec3<f32>(0.7) * gloss, vec3<f32>(0.42, 0.24, 0.33) * (0.15 + wrap), tongue) * lit * (0.88 + 0.2 * grain);
+        // Unseen while the lips in front of them dissolve, then weather like the rest.
+        skinCover = ramp(0.05, 0.35, facing) * plain;
+    }
     if (isEye) {
         skinCover = presence * 0.55 * hash(instance + 41u);
         skin = frame.tint.rgb * 0.55 + vec3<f32>(0.16, 0.2, 0.26);
@@ -142,7 +152,8 @@ fn vsGlyph(
     along = normalize(along);
     var over = cross(face, along);
     if (over.y < 0.0) { along = -along; over = -over; }
-    let s = size * placeScale() * (0.92 + 0.14 * grain) * (1.0 - accent * 0.25) * (mix(0.72, 1.0, ramp(0.040, 0.058, lid)) + 0.16 * ramp(0.045, 0.065, lid) * ramp(0.11, 0.075, lid));
+    var s = size * placeScale() * (0.92 + 0.14 * grain) * (1.0 - accent * 0.25) * (mix(0.72, 1.0, ramp(0.040, 0.058, lid)) + 0.16 * ramp(0.045, 0.065, lid) * ramp(0.11, 0.075, lid));
+    if (bite) { s = size * placeScale() * 0.46; }
     ax = mix(ax, along * s, look);
     ay = mix(ay, over * s, look);
 
@@ -155,7 +166,10 @@ fn vsGlyph(
     // A space on the face is a gap; loose in the weather nobody misses it.
     let shown = select(1.0, 0.0, glyph.z < 0.0);
     let thin = 1.0 / (1.0 + (stretch - 1.0) * 0.45);
-    let cover = mix((0.75 + 0.2 * grain) * thin, skinCover, look) * shown;
+    // Packed as close as teeth are they would shine through a head of loose
+    // letters, so they are seen again only once they have left each other.
+    let loose = select(1.0, ramp(0.10, 0.45, distance(state.xyz, home)), bite);
+    let cover = mix((0.75 + 0.2 * grain) * thin * loose, skinCover, look) * shown;
     // A stream seen under the sea floor of the frame would only be noise.
     out.colour = vec4<f32>(max(light, vec3<f32>(0.0)) * cover, cover * mix(0.12, 0.55, look));
     if (cover < 0.004) { out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
@@ -164,5 +178,9 @@ fn vsGlyph(
 
 @fragment
 fn fsGlyph(in: Ink) -> @location(0) vec4<f32> {
-    return in.colour * textureSample(atlas, atlasSampler, in.uv).a;
+    // Small writing covers many texels a pixel: average them, or it shimmers.
+    let dx = dpdx(in.uv) * 0.25; let dy = dpdy(in.uv) * 0.25;
+    let a = textureSample(atlas, atlasSampler, in.uv + dx + dy).a + textureSample(atlas, atlasSampler, in.uv + dx - dy).a
+        + textureSample(atlas, atlasSampler, in.uv - dx + dy).a + textureSample(atlas, atlasSampler, in.uv - dx - dy).a;
+    return in.colour * a * 0.25;
 }

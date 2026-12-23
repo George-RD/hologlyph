@@ -37,7 +37,7 @@ Generated files (`*.bin`, `atlas.png`, `film.wav`, the joined shaders) are not
 committed. You need Rive CLI 1.15.0 (Linux x64 with libEGL, libGLESv2 and
 libX11), `flite`, ffmpeg, and Python 3 with numpy, trimesh and embreex.
 
-1. Copy this directory to a scratch directory and make `v2/`, `v3/`, `raw/` and `t/` in it.
+1. Copy this directory to a scratch directory and make `v2/`, `v3/`, `raw/`, `whole/` and `t/` in it.
 2. Serve the demo: `bunx vite demo --host 127.0.0.1 --port 5173 --strictPort`.
 3. Copy `export-head.mjs` into `tools/smoke/` so Playwright resolves, run
    `bun tools/smoke/<copy>.mjs <scratch>/v2`, then delete the copy.
@@ -48,12 +48,19 @@ libX11), `flite`, ffmpeg, and Python 3 with numpy, trimesh and embreex.
    `python3 parts/muscles.py v2 ict v3` gives the head its muscles; `python3 parts/sculpt.py v3 raw` reshapes it and
    bakes its light; `sh perform.sh raw v2/speech.bin` checks that speech closes
    the lips and never crosses them;
-   `python3 parts/pack.py raw parts/face.bin` packs it.
+   `python3 parts/teeth.py raw whole` adds teeth and a tongue, and
+   `python3 parts/pack.py whole parts/face.bin` packs it.
 7. `sh parts/build.sh live` (or `film`) fills in the project. Then, in that
    folder, `rive . --verify`, or `rive .` for a live window.
 
 `python3 talk.py v2` speaks a harder test, `talk.bin`: play it with
 `SPEECH=v2/talk.bin sh run.sh talk 640x720 1`.
+
+`python3 speak.py <model dir> v2/voice < lines.json` speaks lines with a much
+better voice, Kokoro. It needs `pip install kokoro-onnx onnx`, and in the model
+dir `kokoro-v1.0.fp16.onnx` and `voices-v1.0.bin` from the `model-files-v1.0`
+release of github.com/thewh1teagle/kokoro-onnx. `against-real.py` compares her
+lips with a real speaker's.
 
 `sh still.sh <seconds> <absolute out.png>` renders one moment of the film.
 `sh segments.sh <absolute out dir> 1920x1080` renders all of it in four parts at

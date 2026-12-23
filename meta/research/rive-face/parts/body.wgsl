@@ -19,6 +19,21 @@ fn vsBody(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>, @loc
 
 fn film(x: f32) -> vec3<f32> { return 0.5 + 0.5 * cos(6.2832 * (x + vec3<f32>(0.0, 0.33, 0.62))); }
 
+// Teeth and tongue: a smoky glass for their letters to lie on. Light reaches
+// them only between the lips, so it is the bite that shows.
+fn mouthGlass(in: Glass, toEye: vec3<f32>, plain: f32) -> vec3<f32> {
+    var n = normalize(in.normal);
+    let light = normalize(vec3<f32>(-0.45, 0.45, 0.75));
+    let wrap = clamp((dot(n, light) + 0.4) / 1.4, 0.0, 1.0);
+    let gloss = pow(max(dot(n, normalize(light + toEye)), 0.0), 46.0);
+    let lit = in.shade.x * in.shade.y * (1.0 - 0.6 * frame.within.x) * plain;
+    let tooth = vec3<f32>(0.150, 0.168, 0.196) * (0.15 + wrap * wrap) + vec3<f32>(0.16, 0.18, 0.21) * gloss;
+    let tongue = vec3<f32>(0.046, 0.022, 0.036) * (0.2 + wrap) + vec3<f32>(0.07, 0.06, 0.07) * gloss;
+    // Where one tooth meets the next: the glass only darkens there.
+    let seam = mix(1.0 - 0.45 * in.shade.w, 1.0, in.shade.z);
+    return vec3<f32>(0.004, 0.006, 0.011) + seam * mix(tooth, tongue, in.shade.z) * lit;
+}
+
 @fragment
 fn fsBody(in: Glass, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     // Skin drawn out too thin is gone, and its letters fly on without it. What
@@ -44,10 +59,11 @@ frame.gate.z * mix(1.0, ramp(0.7, 0.95, length(in.normal)), away_ * (1.0 - plain
     if (back) { n = -n; }
     let facing = dot(n, toEye);
     let mouth = vec3<f32>(0.0, -0.025, 0.27);
+    if (length(in.normal) < 0.3) { return vec4<f32>(mouthGlass(in, toEye, plain), 1.0) * solid; }
     if (!front && !sheet) {
-        // Inside the mouth there is no anatomy, only the light of the voice.
+        // In the mouth, or behind the lids.
         let deep = exp(-distance(in.local, mouth) * 9.0);
-        return vec4<f32>(frame.tint.rgb * (0.004 + frame.sea.z * 0.035) * deep, 1.0) * solid;
+        return vec4<f32>(frame.tint.rgb * 0.004 * deep, 1.0) * solid;
     }
     let light = normalize(vec3<f32>(-0.55, 0.55, 0.62));
     let key = max(dot(n, light), 0.0);
@@ -96,9 +112,9 @@ frame.gate.z * mix(1.0, ramp(0.7, 0.95, length(in.normal)), away_ * (1.0 - plain
     c += frame.bolt.w * (1.0 - 0.85 * away_) * vec3<f32>(0.5, 0.55, 0.8) * (0.2 + 0.8 * max(dot(n, normalize(vec3<f32>(0.6, 0.5, 0.3))), 0.0));
     // Nostrils are holes, not highlights.
     c *= ramp(0.008, 0.03, distance(vec3<f32>(abs(in.local.x), in.local.yz), vec3<f32>(0.015, 0.069, 0.295))) * 0.9 * (1.0 - bare) + 0.1 + 0.9 * bare;
-    // Past the lips, no anatomy: it falls away into the dark.
+    // Past the lips it falls away into the dark, behind the teeth.
     let inside = ramp(0.8, 0.5, length(in.normal)) * (1.0 - bare);
-    c = mix(c, vec3<f32>(0.006, 0.010, 0.020) + frame.tint.rgb * (0.006 + frame.sea.z * 0.03) * ramp(-0.09, -0.01, in.local.y), inside);
+    c = mix(c, vec3<f32>(0.004, 0.006, 0.012) + frame.tint.rgb * 0.003, inside);
     // It gives its light up to the letters as it goes.
     c *= (1.0 - 0.7 * select(ramp(0.12, 0.7, frame.warp.x), 1.0 - plain, melting)) * select(1.0, 0.35, back);
     let burn = solid * (1.0 - solid) * 4.0;

@@ -7,10 +7,10 @@ import { Vector } from "rive/vector";
 import { Color } from "rive/color";
 import { Mat4 } from "rive/mat4";
 import {
-    Stage, track, wander, TEX, FOV, CAMERA, PLACE_A, PLACE_B, HEAD, GATE, FORCE, FORM, PARAMS, COUNTS, GAZE, TINT, BOLT, STREAM, VIEW, SEA,
+    Stage, track, wander, TEX, FOV, CAMERA, PLACE_A, PLACE_B, HEAD, GATE, FORCE, FORM, PARAMS, COUNTS, GAZE, WITHIN, TINT, BOLT, STREAM, VIEW, SEA,
     VOICE, STORM, WIND, MELT, RISE, WARP,
 } from "./stage";
-import { Face } from "./face";
+import { Face, TONGUE } from "./face";
 
 const CAM_X: StaticArray<f32> = [9.3, 0, 11, 0.95, 11.8, 0.95, 13.4, 0, 15.5, 0, 16.8, -0.25, 18.4, 0.1, 21.5, -0.18, 23.2, 0, 32, 0, 33.9, 0.02, 38.2, 0.02, 40.4, 1.35];
 const CAM_Y: StaticArray<f32> = [0, -0.2, 2.2, -0.14, 5, 0.08, 7.5, 0.09, 11, 0.05, 15, 0.05, 18.6, -0.3, 21.4, -0.12, 23.2, 0.08, 26.8, 0.09, 28.8, 0.0, 30.5, -0.06, 32.4, 0.04, 34, 0.04];
@@ -91,6 +91,8 @@ export class Main extends Stage {
         let toward = track(t, [35.0, 0, 35.25, 0.42, 37.6, 0.42, 37.7, 0]);
         let gaze = pitch * 0.9 + poise.eyeY;
         face.move(w, dt, track(t, SHUT), gaze);
+        this.set4(WITHIN, face.rounds.x, 0, 0, 0);
+        w[TONGUE] = face.tongue;
         this.set4(GAZE, toward * 1.5 - yaw + poise.eyeX, gaze, 0.95 + poise.glow * 0.2, 0.35 + wander(t, 2) * 0.3);
 
         let cx = track(t, CAM_X);

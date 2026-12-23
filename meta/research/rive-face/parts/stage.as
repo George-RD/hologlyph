@@ -25,11 +25,11 @@ export const TEX: i32 = 256;
 const HDR: TextureFormat = TextureFormat.rgba16float;
 const LEVELS: i32 = 5;
 export const FOV: f32 = 0.5;
-const UBO_FLOATS: i32 = 16 + 22 * 4;
+const UBO_FLOATS: i32 = 16 + 23 * 4;
 // Where each number lives in the frame block (see src/common.wgsl).
 export const CAMERA: i32 = 16, PLACE_A: i32 = 20, PLACE_B: i32 = 24, HEAD: i32 = 28, GATE: i32 = 32, FORCE: i32 = 36, FORM: i32 = 40,
     PARAMS: i32 = 44, COUNTS: i32 = 48, EYE_L: i32 = 52, GAZE: i32 = 60, TINT: i32 = 64, BOLT: i32 = 68,
-    STREAM: i32 = 72, VIEW: i32 = 76, SEA: i32 = 80, VOICE: i32 = 84, WARP: i32 = 100;
+    STREAM: i32 = 72, VIEW: i32 = 76, SEA: i32 = 80, VOICE: i32 = 84, WARP: i32 = 100, WITHIN: i32 = 104;
 // Fronts.
 export const STORM: f32 = 0, WIND: f32 = 1, MELT: f32 = 2, RISE: f32 = 3, ORB: f32 = 4;
 

@@ -24,6 +24,7 @@ struct Frame {
     voice2: vec4<f32>,
     voice3: vec4<f32>,
     warp: vec4<f32>,     // how far the head is bent into its weather, turn about its axis, way the wind draws it xy
+    within: vec4<f32>,   // how rounded the lips are, which shades the teeth
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 

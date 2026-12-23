@@ -9,10 +9,10 @@ import { ViewModel, PropertyNumber, PropertyEnum, PropertyBoolean, PropertyColor
 import { Color } from "rive/color";
 import { Mat4 } from "rive/mat4";
 import {
-    Stage, wander, TEX, FOV, CAMERA, PLACE_A, PLACE_B, HEAD, GATE, FORCE, FORM, PARAMS, COUNTS, GAZE, TINT, BOLT, STREAM, VIEW, SEA,
+    Stage, wander, TEX, FOV, CAMERA, PLACE_A, PLACE_B, HEAD, GATE, FORCE, FORM, PARAMS, COUNTS, GAZE, WITHIN, TINT, BOLT, STREAM, VIEW, SEA,
     VOICE, STORM, WIND, MELT, ORB, WARP,
 } from "./stage";
-import { Face } from "./face";
+import { Face, TONGUE } from "./face";
 import { Weight } from "./poise";
 
 // What it can be.
@@ -360,6 +360,8 @@ export class Main extends Stage {
         this.eyeY += (ly - this.eyeY) * (1 - Mathf.exp(-dt * 26));
         let gaze = (pitch - faceY) * 0.9 - this.eyeY * 0.45 + poise.eyeY;
         face.move(w, dt, this.shut, gaze);
+        this.set4(WITHIN, face.rounds.x, 0, 0, 0);
+        w[TONGUE] = face.tongue;
         this.set4(GAZE, this.eyeX * 0.75 - (yaw - faceX) + poise.eyeX, gaze,
             0.95 + poise.glow * 0.2, 0.35 + wander(t, 2) * 0.3);
 
