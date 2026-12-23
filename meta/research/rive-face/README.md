@@ -86,3 +86,7 @@ python dress.py <head dir> fit.npz ../parts/atlas.png ../parts      # writes spl
 ```
 
 `<head dir>` is the one `pack.py` reads. Give `dress.py` the original atlas each time.
+
+### Words that travel
+
+The version to carry on from. Same steps, with `words.patch` in place of `letters-only.patch` and `rows.py` in place of `dress.py` (same arguments; it runs `dress.py` itself and also needs `rtree`).

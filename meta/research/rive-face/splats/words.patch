@@ -1,0 +1,609 @@
+diff -ru a/film/main.as b/film/main.as
+--- a/film/main.as	2026-12-23 20:03:57.349331086 +0000
++++ b/film/main.as	2026-12-23 20:03:57.423320885 +0000
+@@ -91,7 +91,7 @@
+         let toward = track(t, [35.0, 0, 35.25, 0.42, 37.6, 0.42, 37.7, 0]);
+         let gaze = pitch * 0.9 + poise.eyeY;
+         face.move(w, dt, track(t, SHUT), gaze);
+-        this.set4(WITHIN, face.rounds.x, 0, 0, 0);
++        this.u[WITHIN] = face.rounds.x;
+         w[TONGUE] = face.tongue;
+         this.set4(GAZE, toward * 1.5 - yaw + poise.eyeX, gaze, 0.95 + poise.glow * 0.2, 0.35 + wander(t, 2) * 0.3);
+ 
+diff -ru a/live/main.as b/live/main.as
+--- a/live/main.as	2026-12-23 20:03:57.329832036 +0000
++++ b/live/main.as	2026-12-23 20:03:57.400023775 +0000
+@@ -360,7 +360,7 @@
+         this.eyeY += (ly - this.eyeY) * (1 - Mathf.exp(-dt * 26));
+         let gaze = (pitch - faceY) * 0.9 - this.eyeY * 0.45 + poise.eyeY;
+         face.move(w, dt, this.shut, gaze);
+-        this.set4(WITHIN, face.rounds.x, 0, 0, 0);
++        this.u[WITHIN] = face.rounds.x;
+         w[TONGUE] = face.tongue;
+         this.set4(GAZE, this.eyeX * 0.75 - (yaw - faceX) + poise.eyeX, gaze,
+             0.95 + poise.glow * 0.2, 0.35 + wander(t, 2) * 0.3);
+diff -ru a/live/scene.rml b/live/scene.rml
+--- a/live/scene.rml	2026-12-23 20:03:57.341212895 +0000
++++ b/live/scene.rml	2026-12-23 20:03:57.410340814 +0000
+@@ -17,6 +17,7 @@
+     </Artboard>
+     <ImageAsset file="atlas.png" name="atlas" id="0:81"/>
+     <BlobAsset file="face.bin" name="face" id="0:82"/>
++    <BlobAsset file="splats.bin" name="splats" id="0:85"/>
+     <ScriptAsset file="main.as" name="main" id="0:80"/>
+     <DataEnumCustom name="Be" id="0:100">
+         <DataEnumValue key="face" value="face" id="0:101"/>
+diff -ru a/parts/body.wgsl b/parts/body.wgsl
+--- a/parts/body.wgsl	2026-12-23 20:03:57.282847584 +0000
++++ b/parts/body.wgsl	2026-12-23 20:03:57.356986621 +0000
+@@ -185,6 +185,29 @@
+ }
+ 
+ // Lightning: a jagged ribbon from the cloud to the ground, and two forks.
++// Nothing is seen of the head itself. It only keeps what is behind it, the far
++// side of her, her teeth, her eyes under their lids, from showing between the
++// letters in front. This writes how far away it is and no colour at all.
++@fragment
++fn fsHidden(in: Glass) -> @location(0) vec4<f32> {
++    // Skin drawn out too thin is gone, and its letters fly on without it. What
++    // was always inside, behind the lids and lips, is never part of the sheet.
++    let drawn = length(fwidth(in.world)) / max(length(fwidth(in.local)) * placeScale(), 1e-7);
++    let away_ = ramp(0.04, 0.16, frame.warp.x);
++    let sound = mix(1.0, ramp(3.4, 1.7, drawn) * ramp(0.10, 0.35, in.shade.x) * ramp(0.7, 0.95, length(in.normal)), away_);
++    // Water does not tear. What has drained is letters; what still stands is glass.
++    let melting = melting();
++    let own = stood(in.local);
++    let still = pulled(own);
++    let plain = features(own);
++    let held_ = select(gateOf(in.local, in.world, 0.5, frame.gate.z) * sound,
++frame.gate.z * mix(1.0, ramp(0.7, 0.95, length(in.normal)), away_ * (1.0 - plain)) * ramp(0.45, 0.85, still), melting);
++    let hem = ramp(-0.49, -0.33, in.local.y);
++    let solid = held_ * frame.counts.w;
++    if (solid * hem < 0.06 || plain < 0.5) { discard; }
++    return vec4<f32>(0.0);
++}
++
+ struct Arc { @builtin(position) clip: vec4<f32>, @location(0) across: f32, @location(1) power: f32 }
+ fn boltPoint(k: f32, fork: f32) -> vec3<f32> {
+     let seed = frame.stream.w * 17.0 + fork * 5.0;
+diff -ru a/parts/build.sh b/parts/build.sh
+--- a/parts/build.sh	2026-12-23 20:03:57.321319033 +0000
++++ b/parts/build.sh	2026-12-23 20:03:57.392946864 +0000
+@@ -4,6 +4,6 @@
+ # parts stay outside the project, which would try to compile them one by one.
+ # Usage: sh build.sh <project dir>
+ here="$(cd "$(dirname "$0")" && pwd)"
+-cp "$here/stage.as" "$here/face.as" "$here/poise.as" "$here/face.bin" "$here/atlas.png" "$1/"
++cp "$here/stage.as" "$here/face.as" "$here/poise.as" "$here/face.bin" "$here/splats.bin" "$here/atlas.png" "$1/"
+ for name in sim glyphs; do cat "$here/common.wgsl" "$here/letters.wgsl" "$here/$name.wgsl" > "$1/$name.wgsl"; done
+ for name in body post; do cat "$here/common.wgsl" "$here/$name.wgsl" > "$1/$name.wgsl"; done
+diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
+--- a/parts/glyphs.wgsl	2026-12-23 20:03:57.293236095 +0000
++++ b/parts/glyphs.wgsl	2026-12-23 20:03:57.364984511 +0000
+@@ -5,10 +5,16 @@
+ @group(0) @binding(5) var atlas: texture_2d<f32>;
+ @group(0) @binding(6) var atlasSampler: sampler;
+ 
++const OVER: f32 = 0.55;
++const OVER_COVER: f32 = 0.55;
++const WIDE: f32 = 2.8;   // how many of its own widths a letter fills
++
+ struct Ink {
+     @builtin(position) clip: vec4<f32>,
+     @location(0) uv: vec2<f32>,
+     @location(1) @interpolate(flat) colour: vec4<f32>, // rgb light, a cover
++    @location(2) spread: vec2<f32>,                    // for a splat, how far from its middle, in its own widths
++    @location(3) @interpolate(flat) soft: f32,         // 1 for a splat in the skin, -1 for ordinary writing
+ }
+ 
+ fn rainbow(x: f32) -> vec3<f32> {
+@@ -18,17 +24,24 @@
+ @vertex
+ fn vsGlyph(
+     @builtin(vertex_index) vertex: u32,
+-    @builtin(instance_index) instance: u32,
+-    @location(0) row: vec4<f32>,
+-    @location(1) glyph: vec4<f32>,
++    @location(0) which: vec2<f32>,
+ ) -> Ink {
+     var out: Ink;
++    // Drawn furthest first; which letter comes next is worked out every frame.
++    let behind = u32(which.x) >= u32(frame.counts.x);
++    let instance = select(u32(which.x), u32(which.x) - u32(frame.counts.x), behind);
++    var row = textureLoad(sheet, texel(instance) + vec2<i32>(0, i32(frame.within.z)), 0);
++    let glyph = textureLoad(sheet, texel(instance) + vec2<i32>(0, i32(frame.within.w)), 0);
++    if (behind) { row.z += 1.55 * frame.params.x * row.w / glyph.x; }
++    let isSplat = glyph.w < -1.5;
++    var splat: Splat;
++    if (isSplat) { splat = splatOf(i32(row.x)); }
+     let state = textureLoad(positions, texel(instance), 0);
+     let moving = textureLoad(velocities, texel(instance), 0);
+     let seat = seatOf(row, glyph);
+     let t = frame.camera.w;
+     let grain = hash(instance);
+-    let isEye = instance >= u32(frame.counts.y);
++    let isEye = instance >= u32(frame.counts.y) && !isSplat;
+     let home = placed(posed(seat.local));
+     let on = ramp(0.35, 1.0, state.w);
+     let world = mix(state.xyz, home, on);
+@@ -104,11 +117,42 @@
+         skin = frame.tint.rgb * 0.55 + vec3<f32>(0.16, 0.2, 0.26);
+     }
+ 
++    if (isSplat) {
++        // Its light was learnt with the head facing front. As the head turns, what
++        // the lamp does to a surface facing this way changes by this much.
++        let lamp = normalize(vec3<f32>(-0.55, 0.55, 0.62));
++        let was_ = clamp((dot(splat.normal, lamp) + 0.45) / 1.45, 0.0, 1.0);
++        let now_ = clamp((dot(n, lamp) + 0.45) / 1.45, 0.0, 1.0);
++        skin = splat.colour * clamp((now_ * now_ + 0.25) / (was_ * was_ + 0.25), 0.6, 1.5);
++        skin += (frame.tint.rgb + 0.15) * voice * 0.10;
++        if (abs(splat.kind - 4.0) < 0.5) { skin = splat.colour; }
++        skinCover = splat.opacity * ramp(0.02, 0.18, facing);
++        // Eyes, teeth and the dark of the mouth go before the skin over them does.
++        if (splat.kind > 0.5 && splat.kind < 4.5) { skinCover *= plain; }
++    } else if (!isEye && !bite) {
++        // The words are what she is made of. Each takes the light of the part of
++        // her it is crossing, and line differs from line, so they stay readable.
++        let hues = vec2<i32>(0, i32(frame.within.w * 2.0 - frame.within.z));
++        let own = mix(textureLoad(sheet, texel(seat.from_) + hues, 0).rgb, textureLoad(sheet, texel(seat.to_) + hues, 0).rgb, seat.part);
++        let line = hash(u32(row.x) + 17u); let kin = hash(u32(row.x) + 91u);
++        let lamp = normalize(vec3<f32>(-0.55, 0.55, 0.62));
++        let flat_ = clamp((dot(seat.normal, lamp) + 0.45) / 1.45, 0.0, 1.0);
++        let now_ = clamp((dot(n, lamp) + 0.45) / 1.45, 0.0, 1.0);
++        skin = own * clamp((now_ * now_ + 0.25) / (flat_ * flat_ + 0.25), 0.6, 1.5);
++        skin *= mix(vec3<f32>(0.80, 0.95, 1.15), vec3<f32>(1.15, 0.95, 1.10), kin) * (0.62 + 0.76 * line);
++        skin += (frame.tint.rgb + 0.15) * voice * 0.12;
++        if (behind) { skin *= mix(0.25, 0.42, accent) * vec3<f32>(0.85, 0.92, 1.25); skinCover *= ramp(0.046, 0.054, lid); }
++        // Finer and further apart round the eyes, so each has to carry more light.
++        skin = (skin + vec3<f32>(0.035, 0.040, 0.085) * socket * sky) * (1.0 + 1.3 * accent + 1.5 * socket);
++    }
++
+     // In the weather.
+     let flashAt = distance(world, frame.bolt.xyz + vec3<f32>(0.0, 0.5, 0.0));
+     let flash = frame.bolt.w * (1.6 / (0.35 + flashAt * flashAt * 2.4));
+     let depth = exp(-max(length(frame.camera.xyz - world) - 2.0, 0.0) * 0.33);
+-    let tinted = mix(vec3<f32>(0.62, 0.78, 1.0), frame.tint.rgb, frame.tint.w * (0.55 + 0.45 * grain));
++    var tinted = mix(vec3<f32>(0.62, 0.78, 1.0), frame.tint.rgb, frame.tint.w * (0.55 + 0.45 * grain));
++    // It takes some of the colour it had in her with it.
++    if (isSplat) { let c0 = splat.colour + 0.004; tinted = mix(tinted, c0 / max(c0.r, max(c0.g, c0.b)), 0.72) * 0.62; }
+     let spark = step(0.965, hash(instance + 991u));
+     var free = tinted * (0.26 + 0.13 * min(speed, 4.0) + spark * 1.8) * depth;
+     free += vec3<f32>(0.8, 0.85, 1.0) * flash;
+@@ -139,7 +183,8 @@
+     let dir = seen / max(length(seen), 1e-4);
+     let side = normalize(cross(toEye, dir + vec3<f32>(1e-5, 0.0, 0.0)));
+     let size = frame.params.y;
+-    let freeSize = size * mix(1.25 + grain * 0.7 + spark * 0.6, 2.7, afloat);
++    // These fill their squares, where ordinary letters have room round them.
++    let freeSize = size * mix(1.25 + grain * 0.7 + spark * 0.6, 2.7, afloat) * select(1.0, 0.62, isSplat);
+     let stretch = 1.0 + min(length(seen), 6.0) * 1.5 * fast;
+     var ax = mix(lieR, dir * stretch, fast) * freeSize;
+     var ay = mix(lieU, side * 0.62, fast) * freeSize;
+@@ -154,24 +199,46 @@
+     if (over.y < 0.0) { along = -along; over = -over; }
+     var s = size * placeScale() * (0.92 + 0.14 * grain) * (1.0 - accent * 0.25) * (mix(0.72, 1.0, ramp(0.040, 0.058, lid)) + 0.16 * ramp(0.045, 0.065, lid) * ramp(0.11, 0.075, lid));
+     if (bite) { s = size * placeScale() * 0.46; }
+-    ax = mix(ax, along * s, look);
+-    ay = mix(ay, over * s, look);
++    var toX = along * s; var toY = over * s;
++    if (isSplat) {
++        // The ellipse as the triangle has it now, never finer than the screen can show.
++        toX = turned(splat.a1, w); toY = turned(splat.a2, w);
++        if (bent > 0.0 || frame.warp.y != 0.0) { toX = bentAlong(stood(seat.local), toX); toY = bentAlong(stood(seat.local), toY); }
++        let fine = distance(frame.camera.xyz, world) * 0.255 * 2.0 / frame.view.y * 0.42 / placeScale();
++        let lx = max(length(toX), 1e-6); let ly = max(length(toY), 1e-6);
++        toX *= sqrt(1.0 + fine * fine / (lx * lx)) * 5.2 * placeScale(); toY *= sqrt(1.0 + fine * fine / (ly * ly)) * 5.2 * placeScale();
++    }
++    ax = mix(ax, toX, look);
++    ay = mix(ay, toY, look);
+ 
+     var corners = array<vec2<f32>, 6>(vec2(-0.5, -0.5), vec2(0.5, -0.5), vec2(0.5, 0.5), vec2(-0.5, -0.5), vec2(0.5, 0.5), vec2(-0.5, 0.5));
+     let c = corners[vertex];
+-    let proud = mix(toEye * 0.0, n * 0.0035 + toEye * 0.002, look) * placeScale();
+-    out.clip = frame.viewProj * vec4<f32>(world + proud + ax * c.x + ay * c.y, 1.0);
++    let proud = select(n * 0.0035 + toEye * 0.004, toEye * select(0.009, 0.001, splat.kind > 2.5 && splat.kind < 4.5), isSplat) * look * placeScale();
++    if (behind) { ax *= 1.45; ay *= 1.45; }
++    let sunk = select(vec3<f32>(0.0), ay * 0.36, behind);
++    out.clip = frame.viewProj * vec4<f32>(world + proud + sunk + ax * c.x + ay * c.y, 1.0);
+     let id = max(glyph.z, 0.0);
+     out.uv = (vec2<f32>(id - floor(id / 8.0) * 8.0, floor(id / 8.0)) + vec2<f32>(c.x + 0.5, 0.5 - c.y) * 0.96 + 0.02) / 8.0;
++    out.soft = -1.0;
++    if (isSplat) {
++        let cell = splat.letter + 32.0;
++        let wide = mix(WIDE, 5.2, look);
++        out.spread = c * wide;
++        out.soft = look;
++        out.uv = vec2<f32>(cell - floor(cell / 8.0) * 8.0, floor(cell / 8.0)) / 8.0;
++    }
+     // A space on the face is a gap; loose in the weather nobody misses it.
+     let shown = select(1.0, 0.0, glyph.z < 0.0);
+     let thin = 1.0 / (1.0 + (stretch - 1.0) * 0.45);
+     // Packed as close as teeth are they would shine through a head of loose
+     // letters, so they are seen again only once they have left each other.
+     let loose = select(1.0, ramp(0.10, 0.45, distance(state.xyz, home)), bite);
+-    let cover = mix((0.75 + 0.2 * grain) * thin * loose, skinCover, look) * shown;
++    var cover = mix((0.75 + 0.2 * grain) * thin * loose, skinCover, look) * shown;
++    // The line behind sits between two in front, larger, and is only ever her:
++    // in the weather there is one of each letter.
++    if (behind) { cover *= look; }
+     // A stream seen under the sea floor of the frame would only be noise.
+-    out.colour = vec4<f32>(max(light, vec3<f32>(0.0)) * cover, cover * mix(0.12, 0.55, look));
++    out.colour = vec4<f32>(max(light, vec3<f32>(0.0)) * cover, cover * mix(0.12, 0.95, look));
+     if (cover < 0.004) { out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
+     return out;
+ }
+@@ -180,7 +247,15 @@
+ fn fsGlyph(in: Ink) -> @location(0) vec4<f32> {
+     // Small writing covers many texels a pixel: average them, or it shimmers.
+     let dx = dpdx(in.uv) * 0.25; let dy = dpdy(in.uv) * 0.25;
+-    let a = textureSample(atlas, atlasSampler, in.uv + dx + dy).a + textureSample(atlas, atlasSampler, in.uv + dx - dy).a
+-        + textureSample(atlas, atlasSampler, in.uv - dx + dy).a + textureSample(atlas, atlasSampler, in.uv - dx - dy).a;
++    if (in.soft >= 0.0) {
++        let q = dot(in.spread, in.spread);
++        let at = clamp(vec2<f32>(in.spread.x, -in.spread.y) / WIDE + 0.5, vec2<f32>(0.02), vec2<f32>(0.98));
++        let inside = step(max(abs(in.spread.x), abs(in.spread.y)), WIDE * 0.5);
++        let letter = textureSampleLevel(atlas, atlasSampler, in.uv + at / 8.0, 0.0).a * inside;
++        let bell = max(exp(-0.5 * q) - 0.034, 0.0) / 0.966 * letter;
++        return in.colour * mix(letter, bell, in.soft);
++    }
++    let a = textureSampleLevel(atlas, atlasSampler, in.uv + dx + dy, 0.0).a + textureSampleLevel(atlas, atlasSampler, in.uv + dx - dy, 0.0).a
++        + textureSampleLevel(atlas, atlasSampler, in.uv - dx + dy, 0.0).a + textureSampleLevel(atlas, atlasSampler, in.uv - dx - dy, 0.0).a;
+     return in.colour * a * 0.25;
+ }
+diff -ru a/parts/letters.wgsl b/parts/letters.wgsl
+--- a/parts/letters.wgsl	2026-12-23 20:03:57.300533151 +0000
++++ b/parts/letters.wgsl	2026-12-23 20:03:57.376903451 +0000
+@@ -2,7 +2,47 @@
+ @group(0) @binding(1) var anchors: texture_2d<f32>;
+ @group(0) @binding(2) var normals: texture_2d<f32>;
+ 
+-struct Seat { local: vec3<f32>, normal: vec3<f32>, along: vec3<f32>, tone: f32, relief: f32, open: f32, key: f32 }
++// One sheet, as only eight things can be bound: the corners of the head's
++// triangles as they are now, then what is written on them, four texels a splat,
++// then each letter's row and its place in it.
++@group(0) @binding(7) var sheet: texture_2d<f32>;
++
++struct Splat { at: vec3<f32>, a1: vec3<f32>, a2: vec3<f32>, normal: vec3<f32>, colour: vec3<f32>, opacity: f32, letter: f32, kind: f32 }
++fn bone(i: f32) -> vec3<f32> { let k = i32(i); return textureLoad(sheet, vec2<i32>(k & 255, k >> 8u), 0).xyz; }
++// Tied to a triangle: whatever moves, turns or stretches that carries it along.
++fn splatOf(i: i32) -> Splat {
++    let x = (i & 63) * 4; let y = (i >> 6u) + i32(frame.within.y);
++    let tie = textureLoad(sheet, vec2<i32>(x, y), 0);
++    let in_ = textureLoad(sheet, vec2<i32>(x + 1, y), 0);
++    let axes = textureLoad(sheet, vec2<i32>(x + 2, y), 0);
++    let p = bone(tie.x);
++    let e1 = bone(tie.y) - p; let e2 = bone(tie.z) - p;
++    var s: Splat;
++    var b1 = e1 * axes.x + e2 * axes.y;
++    var b2 = e1 * axes.z + e2 * axes.w;
++    // A sliver of a triangle can open out to many times its size: what is
++    // written on it may stretch with it, but only so far.
++    b1 *= min(1.0, 1.7 * in_.w / max(length(b1), 1e-7));
++    b2 *= min(1.0, 1.7 * in_.w / max(length(b2), 1e-7));
++    s.kind = floor(tie.w / 64.0);
++    // Never quite still: each wanders about its place and turns a little, all
++    // out of step, so she is always being written and never comes apart.
++    let g = hash(u32(i) * 7u + 3u); let h = hash(u32(i) * 7u + 4u);
++    let t = frame.camera.w * (0.35 + 0.5 * h);
++    let life = select(0.0, select(0.45, 1.0, s.kind < 0.5 || s.kind > 4.5), abs(s.kind - 4.0) > 0.5);
++    let turn = 0.0 * life * sin(t * 0.8 + g * 40.0);
++    s.at = p + e1 * in_.x + e2 * in_.y + (b1 * sin(t + g * 90.0) + b2 * cos(t * 0.83 + h * 90.0)) * 0.0 * life;
++    s.a1 = b1 * cos(turn) + b2 * sin(turn);
++    s.a2 = b2 * cos(turn) - b1 * sin(turn);
++    let n = cross(e1, e2);
++    s.normal = n / max(length(n), 1e-12);
++    s.colour = textureLoad(sheet, vec2<i32>(x + 3, y), 0).rgb;
++    s.opacity = in_.z;
++    s.letter = tie.w - s.kind * 64.0;
++    return s;
++}
++
++struct Seat { local: vec3<f32>, normal: vec3<f32>, along: vec3<f32>, tone: f32, relief: f32, open: f32, key: f32, from_: u32, to_: u32, part: f32 }
+ 
+ fn texel(index: u32) -> vec2<i32> {
+     let width = u32(frame.counts.z);
+@@ -30,6 +70,13 @@
+     return seat;
+ }
+ fn seatOf(row: vec4<f32>, glyph: vec4<f32>) -> Seat {
++    if (glyph.w < -1.5) {
++        let s = splatOf(i32(row.x));
++        var seat: Seat;
++        seat.local = s.at; seat.normal = s.normal; seat.along = s.a1;
++        seat.tone = 1.0; seat.relief = 1.0; seat.open = 1.0; seat.key = 1.0;
++        return seat;
++    }
+     var a = u32(max(glyph.w, 0.0));
+     var b = a;
+     var t = 0.0;
+@@ -55,6 +102,7 @@
+     let n = mix(na.xyz, nb.xyz, t);
+     var seat: Seat;
+     seat.local = mix(pa.xyz, pb.xyz, t);
++    seat.from_ = a; seat.to_ = b; seat.part = t;
+     seat.tone = mix(pa.w, pb.w, t) * fade;
+     seat.relief = length(n);
+     seat.normal = n / max(seat.relief, 1e-4);
+diff -ru a/parts/stage.as b/parts/stage.as
+--- a/parts/stage.as	2026-12-23 20:03:57.312220773 +0000
++++ b/parts/stage.as	2026-12-23 20:03:57.385101727 +0000
+@@ -73,10 +73,11 @@
+ }
+ 
+ const region = new rive_gpu_texture_upload_v1();
++const boneRegion = new rive_gpu_texture_upload_v1();
+ 
+ /** The head, its letters and its weather. A director extends this and says what happens. */
+ export class Stage extends Layout {
+-    driftSpeed: f32 = 0.012;
++    driftSpeed: f32 = 0.045;
+ 
+     count: i32 = 0;
+     skin: i32 = 0;
+@@ -84,6 +85,19 @@
+     pitch: f32 = 0;
+     rest: Float32Array = new Float32Array(0);
+     letterMoves: Array<Move> = [];
++    splats: i32 = 0;                                   // letters after the rest, tied to the head's triangles
++    bones: i32 = 0;
++    balls: i32 = 0;
++    eyesRest: Float32Array = new Float32Array(0);      // the eyeballs' own corners, and the lights on them
++    ties: Float32Array = new Float32Array(0);
++    bonesNow: Float32Array = new Float32Array(0);
++    rowOf: Float32Array = new Float32Array(0);
++    glyphOf: Float32Array = new Float32Array(0);
++    order: Float32Array = new Float32Array(0);
++    keys: Uint16Array = new Uint16Array(0);
++    tally: Int32Array = new Int32Array(4097);
++    drawn: i32 = 0;
++    sheetTex: GPUTexture? = null;
+     live: Float32Array = new Float32Array(0);
+     weights: Float32Array = new Float32Array(0);
+     vertices: i32 = 0;
+@@ -180,7 +194,7 @@
+             d.write = depth == 2;
+             desc.depthStencil = d;
+         }
+-        if (fs == "fsBody") desc.indexFormat = IndexFormat.uint32;
++        if (fs == "fsHidden") desc.indexFormat = IndexFormat.uint32;
+         if (fs == "fsSim") {
+             let second = new GPUColorTargetDesc();
+             second.format = format;
+@@ -203,7 +217,18 @@
+         let bytes = blob.toArrayBuffer();
+         let head = Float32Array.wrap(bytes, 0, 16);
+         let n = <i32>head[0];
+-        this.count = n;
++        let whole = n;
++        let own = context.blob("splats");
++        if (own == null) return false;
++        let more = own.toArrayBuffer();
++        let about = Float32Array.wrap(more, 0, 8);
++        this.splats = <i32>about[0];
++        this.balls = <i32>about[3];
++        let eyeCorners = <i32>about[2];
++        this.eyesRest = Float32Array.wrap(more, 32, eyeCorners * 3);
++        this.ties = Float32Array.wrap(more, 32 + eyeCorners * 12, this.splats * 16);
++        let all = n + this.splats;
++        this.count = all;
+         this.skin = <i32>head[1];
+         this.shapes = <i32>head[2];
+         this.pitch = head[3];
+@@ -214,20 +239,19 @@
+         let at = 64;
+         let lines = Float32Array.wrap(bytes, at, lineCount * 5);
+         at += lineCount * 20;
+-        let anchors = Int16Array.wrap(bytes, at, n * 7);
+-        at = padded(at + n * 14);
+-        let lit = Uint8Array.wrap(bytes, at, n * 2);
+-        at = padded(at + n * 2);
+-        let ids = Int8Array.wrap(bytes, at, n);
+-        at = padded(at + n);
++        let anchors = Int16Array.wrap(bytes, at, whole * 7);
++        at = padded(at + whole * 14);
++        let lit = Uint8Array.wrap(bytes, at, whole * 2);
++        at = padded(at + whole * 2);
++        let ids = Int8Array.wrap(bytes, at, whole);
++        at = padded(at + whole);
+ 
+-        let rows = (n + TEX - 1) / TEX;
++        let rows = (all + TEX - 1) / TEX;
+         this.rest = new Float32Array(rows * TEX * 4);
+         this.live = new Float32Array(rows * TEX * 4);
+         let normals = new Float32Array(rows * TEX * 4);
+         let rowData = new Float32Array(rows * TEX * 4);
+         let glyphData = new Float32Array(rows * TEX * 4);
+-        let instances = new Float32Array(n * 8);
+         const unit: f32 = 2.0 / 32767.0;
+         let line = 0;
+         for (let i = 0; i < n; i++) {
+@@ -252,11 +276,18 @@
+                 glyphData[o] = 1;
+                 glyphData[o + 3] = <f32>i;
+             }
+-            for (let k = 0; k < 4; k++) {
+-                instances[i * 8 + k] = rowData[o + k];
+-                instances[i * 8 + 4 + k] = glyphData[o + k];
+-            }
+         }
++        for (let i = 0; i < this.splats; i++) {
++            let o = (n + i) * 4;
++            rowData[o] = <f32>i;
++            rowData[o + 1] = 1;
++            glyphData[o] = 1;
++            glyphData[o + 3] = -2;
++        }
++        this.rowOf = rowData;
++        this.glyphOf = glyphData;
++        this.order = new Float32Array(all * 4);
++        this.keys = new Uint16Array(all * 2);
+         this.weights = new Float32Array(this.shapes);
+ 
+         let size = this.vertices * 6;
+@@ -291,7 +322,25 @@
+         this.meshBuffer = new GPUBuffer(BufferUsage.vertex, <u32>(size * 4), this.meshLive.buffer);
+         this.shadeBuffer = new GPUBuffer(BufferUsage.vertex, <u32>(this.vertices * 16), shade.buffer, true);
+         this.indexBuffer = new GPUBuffer(BufferUsage.index, <u32>(this.indices * 4), index.buffer, true);
+-        this.glyphBuffer = new GPUBuffer(BufferUsage.vertex, <u32>(n * 32), instances.buffer, true);
++        this.glyphBuffer = new GPUBuffer(BufferUsage.vertex, <u32>(all * 16), this.order.buffer);
++        this.bones = this.vertices + eyeCorners;
++        let deep = (this.bones + 255) >> 8;
++        this.bonesNow = new Float32Array(deep * 1024);
++        let tall = (this.splats + 63) >> 6;
++        this.u[WITHIN + 1] = <f32>deep;
++        this.u[WITHIN + 2] = <f32>(deep + tall);
++        this.u[WITHIN + 3] = <f32>(deep + tall + rows);
++        let filled = new Float32Array((deep + tall + rows * 3) * 1024);
++        filled.set(this.ties, deep * 1024);
++        filled.set(this.rowOf, (deep + tall) * 1024);
++        filled.set(this.glyphOf, (deep + tall + rows) * 1024);
++        // The colour of her at every seat, for whichever letter is passing.
++        filled.set(Float32Array.wrap(more, 32 + eyeCorners * 12 + this.splats * 64, n * 4), (deep + tall + rows * 2) * 1024);
++        this.sheetTex = this.texture(256, deep + tall + rows * 3, TextureFormat.rgba32float, false);
++        boneRegion.width = 256;
++        boneRegion.height = <u32>(deep + tall + rows * 3);
++        this.sheetTex!.upload(boneRegion, filled.buffer);
++        boneRegion.height = <u32>deep;
+         this.ubo = new GPUBuffer(BufferUsage.uniform, <u32>(UBO_FLOATS * 4));
+         this.linear = new GPUSampler(Filter.linear, Filter.linear, Filter.linear, WrapMode.clampToEdge, WrapMode.clampToEdge);
+         this.atlas = context.image("atlas");
+@@ -321,9 +370,9 @@
+         this.canvas = canvas;
+ 
+         let glyphLayout = new GPUVertexBufferLayout();
+-        glyphLayout.stride = 32;
++        glyphLayout.stride = 8;
+         glyphLayout.stepMode = VertexStepMode.instance;
+-        glyphLayout.attributes = [new GPUVertexAttribute(VertexFormat.float4, 0, 0), new GPUVertexAttribute(VertexFormat.float4, 1, 16)];
++        glyphLayout.attributes = [new GPUVertexAttribute(VertexFormat.float2, 0, 0)];
+         let meshLayout = new GPUVertexBufferLayout();
+         meshLayout.stride = 24;
+         meshLayout.attributes = [new GPUVertexAttribute(VertexFormat.float3, 0, 0), new GPUVertexAttribute(VertexFormat.float3, 1, 12)];
+@@ -334,7 +383,7 @@
+ 
+         this.simPipe = this.pipe(sim, "vsSim", "fsSim", f32x4, 0, 0, []);
+         this.glyphPipe = this.pipe(glyphs, "vsGlyph", "fsGlyph", HDR, 1, 1, [glyphLayout]);
+-        this.bodyPipe = this.pipe(body, "vsBody", "fsBody", HDR, 1, 2, [meshLayout, shadeLayout]);
++        this.bodyPipe = this.pipe(body, "vsBody", "fsHidden", HDR, 1, 2, [meshLayout, shadeLayout]);
+         this.eyePipe = this.pipe(body, "vsEye", "fsEye", HDR, 1, 2, []);
+         this.boltPipe = this.pipe(body, "vsBolt", "fsBolt", HDR, 2, 1, []);
+         this.downPipe = this.pipe(post, "vsPost", "fsDown", HDR, 0, 0, []);
+@@ -377,11 +426,12 @@
+                 new GPUBindGroupTexture(1, this.anchorTex!.view()), new GPUBindGroupTexture(2, this.normalTex!.view()),
+                 new GPUBindGroupTexture(3, this.posView[k]), new GPUBindGroupTexture(4, this.velView[k]),
+                 new GPUBindGroupTexture(5, this.rowTex!.view()), new GPUBindGroupTexture(6, this.glyphTex!.view()),
++                new GPUBindGroupTexture(7, this.sheetTex!.view()),
+             ]));
+             this.glyphGroups.push(new GPUBindGroup(this.glyphPipe!.getBindGroupLayout(0), [frame], [
+                 new GPUBindGroupTexture(1, this.anchorTex!.view()), new GPUBindGroupTexture(2, this.normalTex!.view()),
+                 new GPUBindGroupTexture(3, this.posView[k]), new GPUBindGroupTexture(4, this.velView[k]),
+-                new GPUBindGroupTexture(5, atlasView),
++                new GPUBindGroupTexture(5, atlasView), new GPUBindGroupTexture(7, this.sheetTex!.view()),
+             ], [new GPUBindGroupSampler(6, linear)]));
+         }
+         this.bodyGroup = new GPUBindGroup(this.bodyPipe!.getBindGroupLayout(0), [frame]);
+@@ -437,6 +487,83 @@
+         }
+         this.anchorTex!.upload(region, live.buffer);
+         this.meshBuffer!.update(0, mesh.buffer);
++        // The corners every splat hangs from: the skin's, then the eyes', which turn.
++        let b = this.bonesNow;
++        for (let i = 0; i < this.vertices; i++) for (let k = 0; k < 3; k++) b[i * 4 + k] = mesh[i * 6 + k];
++        let u = this.u;
++        let cy = Mathf.cos(-u[GAZE]), sy = Mathf.sin(-u[GAZE]), cx = Mathf.cos(u[GAZE + 1]), sx = Mathf.sin(u[GAZE + 1]);
++        let r = this.eyesRest;
++        for (let i = 0; i < r.length / 3; i++) {
++            let x = r[i * 3], y = r[i * 3 + 1], z = r[i * 3 + 2];
++            let o = (this.vertices + i) * 4;
++            if (i < this.balls * 2) {
++                let c = EYE_L + (i < this.balls ? 0 : 4);
++                x -= u[c]; y -= u[c + 1]; z -= u[c + 2];
++                let qy = cx * y + sx * z, qz = cx * z - sx * y;
++                b[o] = cy * x - sy * qz + u[c]; b[o + 1] = qy + u[c + 1]; b[o + 2] = sy * x + cy * qz + u[c + 2];
++            } else { b[o] = x; b[o + 1] = y; b[o + 2] = z; }
++        }
++        this.sheetTex!.upload(boneRegion, b.buffer);
++        this.sort();
++    }
++
++    /** Letters are see-through, so the furthest has to be drawn first. */
++    sort(): void {
++        let u = this.u, b = this.bonesNow, live = this.live, rows = this.rowOf, glyphs = this.glyphOf, ties = this.ties;
++        // Which way the camera is, for the shoulders and for the head turned on them.
++        let at = u[GATE + 3] > 0.5 ? PLACE_B : PLACE_A;
++        let x = u[CAMERA] - u[at], y = u[CAMERA + 1] - u[at + 1], z = u[CAMERA + 2] - u[at + 2];
++        let far = Mathf.max(Mathf.sqrt(x * x + y * y + z * z), 0.001);
++        x /= far; y /= far; z /= far;
++        let c = Mathf.cos(u[HEAD]), s = Mathf.sin(u[HEAD]);
++        let hx = c * x - s * z, hz = s * x + c * z;
++        c = Mathf.cos(u[HEAD + 1]); s = Mathf.sin(u[HEAD + 1]);
++        let hy = c * y + s * hz; hz = c * hz - s * y;
++        c = Mathf.cos(u[HEAD + 2]); s = Mathf.sin(u[HEAD + 2]);
++        let hw = c * hx + s * hy; hy = c * hy - s * hx; hx = hw;
++        let tally = this.tally, keys = this.keys, first = this.count - this.splats, drift = u[PARAMS];
++        tally.fill(0);
++        // Every letter in a row is drawn twice: once in front, and once in the line
++        // behind, which runs the other way.
++        let all = this.count + this.skin;
++        for (let j = 0; j < all; j++) {
++            let behind = j >= this.count, i = behind ? j - this.count : j;
++            let px: f32, py: f32, pz: f32, over: f32 = 0;
++            if (i >= first) {
++                let t = (i - first) * 16;
++                let p = <i32>ties[t] * 4, q = <i32>ties[t + 1] * 4, r = <i32>ties[t + 2] * 4;
++                let f = ties[t + 4], g = ties[t + 5], h = 1 - f - g;
++                px = b[p] * h + b[q] * f + b[r] * g; py = b[p + 1] * h + b[q + 1] * f + b[r + 1] * g; pz = b[p + 2] * h + b[q + 2] * f + b[r + 2] * g;
++                // An eye is always behind its lids, and the lights on it before it.
++                let kind = <i32>ties[t + 3] >> 6;
++                if (kind == 3) over = -0.03; else if (kind == 4) over = -0.012; else if (kind == 5) over = -0.02;
++            } else {
++                let a = i, o = i * 4;
++                if (i < this.skin) {
++                    if (glyphs[o + 2] < 0) { keys[j] = 0xFFFF; continue; }
++                    let n = rows[o + 1], f = rows[o + 2] - (behind ? -0.55 : 1) * drift * rows[o + 3] / glyphs[o];
++                    f -= Mathf.floor(f / n) * n;
++                    a = <i32>rows[o] + <i32>Mathf.min(f, n - 1);
++                }
++                a *= 4;
++                px = live[a]; py = live[a + 1]; pz = live[a + 2];
++                over = behind ? -0.008 : 0.010;
++            }
++            let k = Mathf.min(1, Mathf.max(0, (py + 0.36) / 0.23));
++            k = k * k * (3 - 2 * k);
++            let near = px * (x + (hx - x) * k) + py * (y + (hy - y) * k) + pz * (z + (hz - z) * k) + over;
++            let key = <i32>Mathf.min(4094, Mathf.max(0, (near + 0.6) * 3412));
++            keys[j] = <u16>key;
++            tally[key + 1]++;
++        }
++        for (let i = 1; i <= 4096; i++) tally[i] += tally[i - 1];
++        let order = this.order;
++        for (let i = 0; i < all; i++) {
++            let key = <i32>keys[i];
++            if (key != 0xFFFF) order[tally[key]++ * 2] = <f32>i;
++        }
++        this.drawn = tally[4095];
++        this.glyphBuffer!.update(0, order.buffer);
+     }
+ 
+     pass(target: GPUTextureView?, load: LoadOp, depth: bool): GPURenderPass {
+@@ -487,9 +614,7 @@
+ 
+         let scene = this.pass(this.hdrView, LoadOp.clear, true);
+         if (u[GATE + 2] > 0) {
+-            scene.setPipeline(this.eyePipe!);
+-            scene.setBindGroup(0, this.eyeGroup!);
+-            scene.draw(2304, 2);
++            // Depth alone: nothing is drawn but letters.
+             scene.setPipeline(this.bodyPipe!);
+             scene.setBindGroup(0, this.bodyGroup!);
+             scene.setVertexBuffer(0, this.meshBuffer!);
+@@ -505,7 +630,7 @@
+         scene.setPipeline(this.glyphPipe!);
+         scene.setBindGroup(0, this.glyphGroups[this.side]);
+         scene.setVertexBuffer(0, this.glyphBuffer!);
+-        scene.draw(6, <u32>this.count);
++        scene.draw(6, <u32>this.drawn);
+         scene.finish();
+ 
+         for (let i = 0; i < LEVELS; i++) {
