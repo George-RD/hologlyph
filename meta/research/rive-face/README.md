@@ -104,8 +104,11 @@ cd film && rive . --verify                             # check.sh does not verif
 |---|---|
 | The sentences | `SAYS` in `splats/even.py` |
 | Space between lines, letter spacing | `GAP`, `PITCH` in `splats/even.py`; `GAP` is also in `parts/glyphs.wgsl` and must match |
-| Letter size on lips, brows, lids, nose | `FINE_`, `BROW_`, `EYES_`, `NOSE_` in `splats/even.py` |
+| Shape of her lips; of her brows | `CONTOUR` and `CORNER`; `ARCH`, in `splats/paint.py` |
+| Writing on lips, teeth, lids and brows | `LIP_*`, `BITE` and `STEP`, `foldPoint`, `browAt` in `parts/letters.wgsl`; `LIP_*` must match `parts/stage.as` |
+| Letter size on the nose and round the eyes | `NOSE_`, `EYES_` in `splats/even.py` |
+| How much a smile gives way to speech | `yields` and `speech` in `parts/face.as` |
 | How fast the words travel | `driftSpeed` in `parts/stage.as` |
 | Main light and its colours; shadow side; outline | `litBy` and `inkOf`; `fillOn`; `back`, in `parts/glyphs.wgsl` |
-| Modelling of nose and cheeks | `carved`, `thrown`, `crease`, `hollow`, `bone`, `ridge` in the same file |
+| Modelling of nose, cheeks and ears | the soft patches made with `blob` in `vsGlyph`, same file |
 | Iris, whites, lights in her eyes | `splats/eyes.py`, and `eyeLetter` in `parts/letters.wgsl` |

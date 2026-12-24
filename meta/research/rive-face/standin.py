@@ -17,6 +17,7 @@ for n, (at, change) in enumerate(plan):
     acts = []
     for key, value in change.items():
         if key == 'say': acts.append(f'this.sayFrom = {value[0]}; this.sayTo = {value[1]}; this.sayAt = {at};')
+        elif key == 'blink': acts.append('this.face.blink();')
         else: acts.append(f'if (this.{key} != null) this.{key}!.value = {json.dumps(value)};')
     if acts: lines.append(f'        if (now >= {at} && was < {at}) {{ {" ".join(acts)} }}')
 code = swap(code, '    override direct(dt: f32): void {\n', '''    speech: Float32Array = new Float32Array(0);

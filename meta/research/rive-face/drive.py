@@ -8,5 +8,5 @@ FPS = int(os.environ.get('FPS', 30)); plan = json.load(open(script)); count = in
 lines = [f'viewport={size}'] + [f'data {k}={v}' for k, v in (plan[0][1].items() if plan[0][0] == 0 else ()) if k != 'say']
 for f in range(count):
     lines.append(f'advance={1000 / FPS:.5f}ms')
-    if frames and f % every == 0: lines.append(f'screenshot={frames}/f{f:04d}.png')
+    if frames and f % every == 0 and f >= int(os.environ.get('FROM', 0)): lines.append(f'screenshot={frames}/f{f:04d}.png')
 open(out, 'w').write('\n'.join(lines + ['quit']) + '\n'); print(count, 'frames')

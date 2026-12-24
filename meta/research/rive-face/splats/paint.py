@@ -4,6 +4,11 @@ import os, sys, numpy as np, trimesh
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parts'))
 from muscles import MUSCLES
 A = {k: i for i, (k, _) in enumerate(MUSCLES)}; A['tongue'] = 32
+ARCH = (.2290, .026, .022)   # her brow, u from 0 by her nose to 1 at its tail, is a + b u - c u^3: it comes down again at the end, or she looks stern
+# LIPS: the contour of her lips as she rests, upper and lower, from the middle out to CORNER: a cupid's bow, and corners that taper.
+from scipy.interpolate import PchipInterpolator
+CORNER = .0800; _at = [0, .006, .016, .024, .040, .055, .068, CORNER]
+CONTOUR = [PchipInterpolator(_at, y) for y in ([.0205, .0222, .0287, .0276, .0200, .0100, -.0008, -.0098], [-.0372, -.0372, -.0366, -.0348, -.0284, -.0204, -.0142, -.0098])]
 def ss(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
 def load(d):
     b = np.fromfile(d + '/skin.bin', '<f4'); v, c, s = int(b[0]), int(b[1]), int(b[2])
