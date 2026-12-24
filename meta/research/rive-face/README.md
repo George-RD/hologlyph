@@ -87,6 +87,25 @@ python dress.py <head dir> fit.npz ../parts/atlas.png ../parts      # writes spl
 
 `<head dir>` is the one `pack.py` reads. Give `dress.py` the original atlas each time.
 
-### Words that travel
+### Words that travel, one calm layer
 
-The version to carry on from. Same steps, with `words.patch` in place of `letters-only.patch` and `rows.py` in place of `dress.py` (same arguments; it runs `dress.py` itself and also needs `rtree`).
+The version to carry on from. Fit as above up to `splat.py` (only the atlas and the outline of her eyes are still taken from the fit), then on a fresh copy of this folder:
+
+```sh
+patch -p1 < splats/calm.patch
+PY=<that python, with rtree> sh splats/words.sh <head dir> <fit.npz> <original atlas.png>   # seconds
+sh splats/check.sh face eyes shut turn talk small      # builds, verifies live, photographs into t/
+cd film && rive . --verify                             # check.sh does not verify the film
+```
+
+`check.sh` wants two mouth tracks in `v2/`: `poses.bin`, one mouth shape after another (any track will do), and `kokoro-bf_emma.bin`, made by `speak.py`.
+
+| To change | Where |
+|---|---|
+| The sentences | `SAYS` in `splats/even.py` |
+| Space between lines, letter spacing | `GAP`, `PITCH` in `splats/even.py`; `GAP` is also in `parts/glyphs.wgsl` and must match |
+| Letter size on lips, brows, lids, nose | `FINE_`, `BROW_`, `EYES_`, `NOSE_` in `splats/even.py` |
+| How fast the words travel | `driftSpeed` in `parts/stage.as` |
+| Main light and its colours; shadow side; outline | `litBy` and `inkOf`; `fillOn`; `back`, in `parts/glyphs.wgsl` |
+| Modelling of nose and cheeks | `carved`, `thrown`, `crease`, `hollow`, `bone`, `ridge` in the same file |
+| Iris, whites, lights in her eyes | `splats/eyes.py`, and `eyeLetter` in `parts/letters.wgsl` |
