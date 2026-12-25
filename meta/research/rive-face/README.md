@@ -110,5 +110,8 @@ cd film && rive . --verify                             # check.sh does not verif
 | How much a smile gives way to speech | `yields` and `speech` in `parts/face.as` |
 | How fast the words travel | `driftSpeed` in `parts/stage.as` |
 | Main light and its colours; shadow side; outline | `litBy` and `inkOf`; `fillOn`; `back`, in `parts/glyphs.wgsl` |
-| Modelling of nose, cheeks and ears | the soft patches made with `blob` in `vsGlyph`, same file |
+| Shape of her nose; of her ears | `shaped` and `Relief` in `splats/nose.py`; `form` in `splats/ears.py`, whose outline must match `earPolar` in `parts/letters.wgsl` |
+| What each mood does | `FEELINGS` in `parts/face.as` |
+| Breathing, looks and small movements at rest | `breathe` and `glance` in `parts/poise.as`; `stir` in `parts/face.as` |
+| Modelling of cheeks | the soft patches made with `blob` in `vsGlyph`, same file |
 | Iris, whites, lights in her eyes | `splats/eyes.py`, and `eyeLetter` in `parts/letters.wgsl` |

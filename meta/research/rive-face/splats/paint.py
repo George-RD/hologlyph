@@ -4,7 +4,7 @@ import os, sys, numpy as np, trimesh
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'parts'))
 from muscles import MUSCLES
 A = {k: i for i, (k, _) in enumerate(MUSCLES)}; A['tongue'] = 32
-ARCH = (.2290, .026, .022)   # her brow, u from 0 by her nose to 1 at its tail, is a + b u - c u^3: it comes down again at the end, or she looks stern
+ARCH = (.2285, .032, .030)   # her brow, u from 0 by her nose to 1 at its tail, is a + b u - c u^3: it comes down again at the end, or she looks stern
 # LIPS: the contour of her lips as she rests, upper and lower, from the middle out to CORNER: a cupid's bow, and corners that taper.
 from scipy.interpolate import PchipInterpolator
 CORNER = .0800; _at = [0, .006, .016, .024, .040, .055, .068, CORNER]
@@ -16,10 +16,43 @@ def rounder(p, m, kind):
     lower = ss(-.0005, -.0070, down - np.interp(ax, [0, .03, .055, .07, .08, .09], [-.045, -.05, -.044, -.042, -.0385, -.036])) * ss(.16, .21, p[:, 2]) * (kind < 2)
     foot = CONTOUR[1](np.minimum(ax, CORNER)); low = lower * ss(foot - .040, foot - .002, y); top = CONTOUR[0](np.minimum(ax, CORNER))
     side = lambda v: PchipInterpolator(at, v)(ax) * .001; put = lambda v: np.stack([0 * v, v, 0 * v], 1)
-    jaw = put(side([0, -4.5, -10., -16., -19.5, -17.5, -9.5, 0, 0]) * low); grin = side([0, -.6, -1.7, -3.4, -5.4, -6.0, -4.0, 0, 0]) * low
-    grin += side([3., 3., 3.2, 3.2, 2.6, 1.6, .6, 0, 0]) * (1 - lower) * (kind == 0) * ss(.2, .24, p[:, 2]) * np.where(y > top, ss(top + .022, top, y), ss(top - .016, top, y))
+    jaw = put(side([0, -4.5, -10., -16., -19.5, -17.5, -9.5, 0, 0]) * low); grin = side([0, -.6, -1.7, -3.4, -5.4, -6.4, -5.4, 0, 0]) * low
+    grin += side([3., 3., 3.2, 3.2, 3.0, 2.6, 2.0, 0, 0]) * (1 - lower) * (kind == 0) * ss(.2, .24, p[:, 2]) * np.where(y > top, ss(top + .022, top, y), ss(top - .016, top, y))
     right = ss(-.02, .02, p[:, 0]); mine = 1 if m[A['smileL']][p[:, 0] < -.04, 1].sum() < m[A['smileL']][p[:, 0] > .04, 1].sum() else 0
-    return {'jaw': jaw, 'seal': -jaw / .9, 'smileL': put(grin * (right if mine else 1 - right)), 'smileR': put(grin * (1 - right if mine else right))}
+    more = {'jaw': jaw, 'seal': -jaw / .9, 'smileL': put(grin * (right if mine else 1 - right)), 'smileR': put(grin * (1 - right if mine else right))}
+    return flesh(p, m, kind, more)
+def flesh(p, m, kind, more):
+    """MOUTH: the scan's own smile draws a mouth out by a quarter and lifts the middle of it as much as its corners. Here it is
+    drawn out by half as much, its corners lift and the cheek over them gathers. And what is round her mouth goes further with
+    it than the scan's did: beside the corners with her jaw, in to a round mouth, out from a wide one. All of it is soft, nothing
+    on her lips themselves, and gone by her cheekbones."""
+    ax, y = np.abs(p[:, 0]), p[:, 1]; s = np.sign(p[:, 0]); here = (kind < 2) * ss(.02, .12, p[:, 2]); edge = np.minimum(ax, CORNER)
+    out = np.where(ax < CORNER, np.maximum(np.maximum(y - CONTOUR[0](edge), CONTOUR[1](edge) - y), 0), np.hypot(ax - CORNER, y + .0098)); skin = here * ss(0, .024, out)
+    bell = lambda x0, y0, rx, ry: np.exp(-((ax - x0) / rx) ** 2 - ((y - y0) / ry) ** 2); xyz = lambda a, b, c: np.stack([a, b, c], 1)
+    for name in ('smileL', 'smileR'):
+        by = m[A[name]] + more[name]; near = here * ss(.175, .080, ax) * np.exp(-((y + .005) / .070) ** 2)
+        more[name] = more[name] + xyz(-SMILE[0] * by[:, 0] * near, by[:, 1] * (SMILE[1] * here * bell(.078, -.008, .026, .034) - SMILE[2] * here * bell(0, -.005, .040, .055)), 0 * y)
+        mine = ss(.03, .07, s * ax * (1 if np.abs(by[p[:, 0] > .04]).sum() > np.abs(by[p[:, 0] < -.04]).sum() else -1))
+        more[name] += xyz(0 * y, .0070 * bell(.112, .048, .034, .034), .0050 * bell(.112, .050, .032, .030)) * (skin * mine)[:, None]
+    by = skin * bell(.108, -.035, .044, .055); more['jaw'] = more['jaw'] + xyz(-.012 * s * by, -.018 * by, -.008 * by)
+    more['seal'] = more['seal'] + xyz(.004 * s * by, .006 * by, 0 * y)
+    by = skin * bell(.116, -.012, .036, .055); more['pucker'] = xyz(-.012 * s * by, 0 * y, -.008 * by); more['funnel'] = xyz(-.006 * s * by, -.003 * by, -.004 * by)
+    more.update(feeling(p, m, kind))
+    more['stretch'] = xyz(.008 * s * skin * bell(.112, -.012, .034, .050), .005 * skin * bell(.112, .015, .036, .040), 0 * y)
+    return more
+def feeling(p, m, kind):
+    """BROWS: what tells one feeling from another is which way a brow slopes, and the scan's own muscles hardly change that: each lifts
+    or lowers all of it. Here the inner one lifts its inner end and leaves the tail alone, and a frown draws the inner ends down
+    and together while the tail stays up. An upper lid goes a little with either: up at the inner corner, or down there."""
+    ax = np.abs(p[:, 0]); s = np.sign(p[:, 0]); at = [0, .035, .06, .09, .12, .15, .30]; by = lambda *v: PchipInterpolator(at, v)(np.minimum(ax, .30))[:, None]
+    up, down, out = m[A['browIn']], m[A['frownIn']], m[A['browL']] + m[A['browR']]; lid = np.clip(-(m[A['blinkL']] + m[A['blinkR']])[:, 1] / .030, 0, 1) * (kind == 0) * ss(.155, .175, p[:, 1])
+    slant = -np.clip((ax - .0915) / .045, -1, 1) * lid; tilt = lambda k: np.stack([0 * ax, k * slant, -.4 * k * slant], 1)
+    raise_ = up * (by(1.70, 2.00, 1.45, .55, .05, 0, 0) - 1) - out * by(0, 0, 0, .08, .30, .42, .42) + tilt(.0062)
+    raise_[:, 0] -= s * .55 * up[:, 1] * np.exp(-((ax - .042) / .026) ** 2)   # and draws them a little together
+    knit = down * (by(.8, .75, .70, .70, .70, .70, .70) - 1) - up * by(.34, .55, .36, .06, 0, 0, 0) + out * by(0, 0, 0, .08, .20, .30, .30) - tilt(.0045)
+    knit[:, 0] -= s * .22 * up[:, 1] * np.exp(-((ax - .042) / .026) ** 2)
+    return {'browIn': raise_, 'frownIn': knit}
+SMILE = (.46, .16, .38)   # how much less wide, how much higher at its corners, how much less high in its middle
 def ss(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
 def load(d):
     b = np.fromfile(d + '/skin.bin', '<f4'); v, c, s = int(b[0]), int(b[1]), int(b[2])
@@ -40,7 +73,7 @@ def normals(q, t):
     # Soft where she is soft: the cheeks and brow lose their facets, the features keep their edges.
     i, j = np.concatenate([w[t[:, [0, 1]]], w[t[:, [1, 2]]], w[t[:, [2, 0]]]]).T; at = np.zeros((len(n), 3)); at[w] = REST; ax = np.abs(at[:, 0])
     keep = np.maximum(ss(.075, .045, np.linalg.norm(np.stack([ax, at[:, 1], at[:, 2]], 1) - [.09, .178, .22], axis=1)), ss(.085, .055, np.linalg.norm((at - [0, -.03, .28]) * [.8, 1.3, 1], axis=1)))
-    keep = np.maximum(keep, ss(.050, .028, np.linalg.norm(np.stack([ax, at[:, 1], at[:, 2]], 1) - [.012, .075, .29], axis=1)))[:, None]; keep = np.maximum(keep, np.arange(len(n))[:, None] < 0)
+    keep = np.maximum(keep, ss(.050, .028, np.linalg.norm(np.stack([ax, at[:, 1], at[:, 2]], 1) - [.012, .075, .29], axis=1)))[:, None]; from ears import on_ear; keep = np.maximum(keep, on_ear(at[:, 0], at[:, 1], at[:, 2])[:, None])   # EARS: nor lose an ear its folds
     n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
     for _ in range(10):
         s2 = n.copy(); np.add.at(s2, i, n[j]); np.add.at(s2, j, n[i]); s2 /= np.maximum(np.linalg.norm(s2, axis=1, keepdims=True), 1e-12); n = keep * n + (1 - keep) * s2

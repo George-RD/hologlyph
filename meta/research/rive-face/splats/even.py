@@ -8,7 +8,7 @@ across her eyes, bowed a little round them: the shader stops each at the lids,
 which have writing of their own (eyes.py). Teeth, tongue and the wisps off her crown are kept from the old
 head. head.bin comes out in the same layout; hue.bin holds four numbers a seat
 for rows.py: which seat lies under it, how dark (brow, nostril; below 0, how near
-the edge of a lid), how much hair, and which seat lies over it. Under and over are not the next lines but
+the edge of a lid; from 2 up, which way her nose faces there, 10 bits each way), how much hair, and which seat lies over it. Under and over are not the next lines but
 the ones this line has to have room between: for an odd line the next, for
 every second the second, for every fourth the fourth. So where skin folds up,
 every other line goes first, then every other of those, and what is left is
@@ -17,13 +17,15 @@ import sys, shutil, os, numpy as np, trimesh
 from scipy.spatial import cKDTree
 from scipy.ndimage import gaussian_filter1d
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)) + '/../parts')
-import paint
+import paint, ears, nose as nose_
 from paint import A, ss
 src, out = sys.argv[1:3]
 STEEP, SLOW, REACH = .95, .45, 260   # how steeply a line may run in, and how far off to look
 GAP, PITCH, SPEED, WISPS = .0080, .00435, .56, 1500
+EAR_WIDE = .10
 LAMP = np.array([-.62, .52, .59]); LAMP /= np.linalg.norm(LAMP)
-P, T, M, kind, shade, h, v = paint.load(src); paint.REST = P; S = len(M)
+P, T, M, kind, shade, h, v = paint.load(src); P = np.where((kind == 0)[:, None], nose_.turned(nose_.shaped(P)), P)   # NOSE: sculpted first of all
+paint.REST = P; S = len(M)
 more_ = paint.rounder(P, M, kind)   # LIPS: round ones, however she moves them
 for name, by in more_.items(): M[A[name]] += by
 w = np.zeros(33); w[A['blinkL']] = w[A['blinkR']] = 1; w[A['smileL']] = w[A['smileR']] = .58; w[A['cheekL']] = w[A['cheekR']] = .44; w[A['squintL']] = w[A['squintR']] = .24; w[A['browL']] = w[A['browR']] = .12; w[A['browIn']] = .10; w[A['frownIn']] = .2; N = paint.normals(P + np.tensordot(w, M, 1), T)
@@ -43,9 +45,9 @@ def line(xs, ys, jump, least, deg):
 xs = np.linspace(-.085, .085, 121); y, j = parting(xs, np.linspace(-.075, .02, 240), 'jaw', 1); lip = line(np.abs(xs), y, j, .012, 2)
 # LIPS: they part half way between two lines, and there are no finer lines between: her lips and the rest of her are one even set of lines, drawn in a little about her mouth.
 # Her features are written finer than the rest of her. As the words come near an
-# eye, a brow, the tip of her nose or her lips they draw in to this much of their
+# eye, the tip of her nose or her lips they draw in to this much of their
 # size, and there is room for a line between every two.
-FINE_, BROW_, EYES_, NOSE_ = .74, .74, .76, .82
+FINE_, EYES_, NOSE_ = .74, .76, .82
 ARCH = paint.ARCH
 def near_(p, mid, by): q = (np.stack([np.abs(p[:, 0]), p[:, 1], p[:, 2]], 1) - mid) / by; return np.linalg.norm(q, axis=1)
 def brow_at(p):
@@ -57,17 +59,16 @@ def grain(p):
     box = np.hypot(np.maximum(ax - .135, 0), np.maximum(np.abs(p[:, 1] - .196) - .050, 0))          # her brows, her eyes and what is between them
     lips_ = np.maximum(np.hypot(np.maximum(ax - .045, 0) / 1.2, p[:, 1] + .006) - .022, 0)
     nose_ = np.hypot(ax, np.maximum(np.abs(p[:, 1] - .11) - .05, 0)) - .030 + 1 * (p[:, 2] < .17)     # down her nose
-    brow_ = brow_at(p); brow_ = np.hypot(brow_[0], brow_[1]) - .006
-    small = np.minimum.reduce([to + (1 - to) * ss(0., far, np.maximum(d, 0)) for d, to, far in ((brow_, BROW_, .022), (box, EYES_, .060), (lips_, FINE_, .040), (nose_, NOSE_, .040))])
+    small = np.minimum.reduce([to + (1 - to) * ss(0., far, np.maximum(d, 0)) for d, to, far in ((box, EYES_, .060), (lips_, FINE_, .040), (nose_, NOSE_, .040))])
     return small * front + 1 - front
 # Her brow, as the skin under it lies in the pose the lines are laid in.
 def arc_(ax): u = (ax - .036) / .112; return ARCH[0] + ARCH[1] * u - ARCH[2] * u ** 3
 at_ = (np.abs(P[:, 1] - arc_(np.abs(P[:, 0]))) < .012) & (np.abs(P[:, 0]) > .025) & (np.abs(P[:, 0]) < .15) & (P[:, 2] > .05) & (kind == 0); up_ = np.polyfit(np.abs(P[at_, 0]), (Q - P)[at_, 1], 2); print('brow raised', np.polyval(up_, [.03, .09, .14]).round(4))
-def finer(full):
-    """Where there is a finer line between every two: her lips and her brows, and nowhere else."""
-    up, off = brow_at(full[:, :3])
-    u = (np.abs(full[:, 0]) - .036) / .112; high = .0085 * (.40 + .60 * ss(0., .30, u)) * (1 - .45 * np.clip(u, 0, 1) ** 2)   # it narrows to both ends
-    return (np.abs(up) < high) & (off < .001) & (full[:, 2] > .05) |  (full[:, 8] > .50) & (np.abs(full[:, 1]) < .06) & (full[:, 2] > .15)
+# THROAT: under her chin her skin is so nearly level that slices of it lie far apart once she lifts it to us. stage.as shares the
+# lines from her mouth to low on her neck out evenly as she is seen (`throat`), and slides them along this: a net of
+# half lines from THROAT[0] down to THROAT[1], at so many places to either side of the front. Each knot is a triangle, a place in it, how far off
+# it the writing lies, and which way it faces there.
+THROAT, THROAT_COLS, THROAT_SPAN = (-10, -74), 61, 2.1
 # LIPS: her lips have finer writing of their own (eyes.py), up to the contour. The lines about them make way: they run
 # along it for as long as they can, and what would lie inside is not drawn.
 bow_ = np.linspace(0, paint.CORNER, 60); round_lips = []
@@ -97,10 +98,10 @@ def lean(x, y, y0):
     d = d - np.where(ax < .094, .0085, .0050) * bow * ss(.150, .212, y0) * ss(.285, .222, y0) + .0035 * bow * ss(.168, .148, y0) * ss(.085, .125, y0)
     # NOSE: under the tip they bow down, round it, and are taken up again over the lines to either side.
     d = d - .0028 * np.exp(-(x / .021) ** 2) * np.exp(-((y0 - .076) / np.where(y0 < .076, .026, .034)) ** 2)
-    # Her brow is written along itself, not across, and lies halfway between two lines: those two
-    # give way to its own, and the next above and below are whole.
-    u = np.clip(ax, .036, .148); at = arc_(u) + np.polyval(up_, u); to = (np.floor((arc_(.09) + np.polyval(up_, .09)) / GAP) + .5) * GAP; near = ss(.235, .150, ax)
-    return d + .87 * (at - to) * np.exp(-((y - at) / np.where(y < at, .036 + .026 * ss(.095, .140, ax), .036 + .020 * ss(.110, .150, ax))) ** 2) * near   # beside her eyes it is taken up over more lines, or they bunch on the cheek
+    # BROWS: her brow is written along itself, not across, and takes the place of one line (eyes.py finds it): that runs up
+    # to it from between them and goes on beyond it, and the next above and below are whole.
+    u = np.clip(ax, .036, .148); at = arc_(u) + np.polyval(up_, u); to = np.round((arc_(.09) + np.polyval(up_, .09)) / GAP) * GAP; near = ss(.235, .150, ax)
+    return d + (at - to) * np.exp(-((y - at) / np.where(y < at, .036 + .026 * ss(.095, .140, ax), .036 + .020 * ss(.110, .150, ax))) ** 2) * near   # beside her eyes it is taken up over more lines, or they bunch on the cheek
 
 # The opening of each eye, seen from the front with the lids at rest: nothing is written over it.
 everything = trimesh.Trimesh(P, T, process=False); g = np.stack(np.meshgrid(np.linspace(.025, .16, 190), np.linspace(.12, .23, 160), indexing='ij'), -1).reshape(-1, 2)
@@ -127,9 +128,9 @@ def text(n):
 
 FINE = 3000; turn = (np.arange(FINE) + .5) / FINE * 2 * np.pi - np.pi; way = np.stack([np.sin(turn), 0 * turn, np.cos(turn)], 1); MID = np.array([0, 0, -.05])
 field = np.concatenate([P, N, shade, M.transpose(1, 0, 2).reshape(len(P), -1), (kind == 3)[:, None], Q], 1)   # everything a seat takes from its triangle
-rows = []; sheets = []
+rows = []; sheets = []; hangs_ = {}; passed = []
 for r in range(2 * int(np.ceil(-.56 / GAP)), 2 * int(.503 / GAP) + 1):   # odd ones are the finer lines between
-    if r % 2: continue   # LIPS: only whole lines
+    if r % 2 and not THROAT[1] < r < THROAT[0]: continue   # LIPS: only whole lines, but on her throat, where the ones between are only measured
     y0 = r * GAP / 2; y = np.full(FINE, y0); x = np.zeros(FINE)
     for again in range(5):
         o = MID + way * 1.2; o[:, 1] = y; p, ray, t = skin.ray.intersects_location(o, -way, multiple_hits=False)
@@ -139,6 +140,7 @@ for r in range(2 * int(np.ceil(-.56 / GAP)), 2 * int(.503 / GAP) + 1):   # odd o
     if len(ray) < FINE * .5: continue
     b = np.clip(trimesh.triangles.points_to_barycentric(Q[outer[t]], p), 0, 1); b /= b.sum(1, keepdims=True); f = (field[outer[t]] * b[..., None]).sum(1)
     i = np.argsort(ray); full = np.stack([np.interp(np.arange(FINE), ray[i], f[i, k], period=FINE) for k in range(f.shape[1])], 1)
+    if THROAT[1] <= r <= THROAT[0]: k = i[np.clip(np.searchsorted(ray[i], np.interp(np.linspace(-1, 1, THROAT_COLS) * THROAT_SPAN, turn, np.arange(FINE))), 0, len(i) - 1)]; hangs_[r] = ray[k], outer[t[k]], b[k]
     # Writing is draped, not pasted: where the skin dives, as down the side of her
     # nose, the line goes over it at a slope that can still be read.
     q = full[:, -3:]; deep = ((q - MID) * way).sum(1); reach = np.arange(-REACH, REACH + 1); drop = np.abs(reach) * 2 * np.pi / FINE * STEEP * np.maximum(np.median(deep), .05)
@@ -155,13 +157,6 @@ deep_ = np.array([((s[1][:, -3:] - MID) * way).sum(1) for s in sheets]); at_nose
 reach_ = np.arange(-60, 61); cloth_ = np.array([np.max([np.roll(d, k) - abs(k) * 2 * np.pi / FINE * SIDE * np.median(d) for k in reach_], 0) if a.max() > 0 else d for d, a in zip(deep_, at_nose)]); near_nose = np.flatnonzero(at_nose.max(1) > 0); veil = cloth_.copy()
 for i in near_nose: veil[i] = np.max([cloth_[j] - abs(level_[j] - level_[i]) * GAP / 2 * VEIL for j in range(max(i - 16, 0), min(i + 17, len(sheets)))], 0)
 veil = gaussian_filter1d(gaussian_filter1d(veil, 1.6, axis=0), 6, axis=1, mode='wrap'); lift = lift * (1 - at_nose) + np.maximum(veil - deep_, -.0015) * at_nose
-# EARS: an ear has writing of its own that curves along it (eyes.py). The lines of her head go by as if it were not there,
-# straight from her cheek to behind it, and the shader leaves out what would lie under it (`offEar`).
-aside = np.abs(turn); at_ear = np.array([ss(1.22, 1.31, aside) * ss(2.16, 2.04, aside) * ss(-.012, .020, r * GAP / 2) * ss(.215, .180, r * GAP / 2) for r in level_])
-near_ear = np.flatnonzero(at_ear.max(1) > 0); shell_ = deep_.copy();
-for i in near_ear:
-    for s in (-1, 1): k = np.flatnonzero((turn * s > 1.30) & (turn * s < 1.92)); shell_[i, k] = np.interp(turn[k], [turn[k[0]], turn[k[-1]]], [deep_[i, k[0]], deep_[i, k[-1]]])
-shell = gaussian_filter1d(gaussian_filter1d(shell_, 1.2, axis=0), 14, axis=1, mode='wrap') + .001; lift = lift * (1 - at_ear) + (shell - deep_) * at_ear; veil = veil * (1 - at_ear) + shell * at_ear
 # LIDS: four of these lines run on across an upper lid when it is shut, and ride with it (eyes.py, stage.as).
 # They are found by where they cross the middle of her eye, from the first that never moves downwards.
 EYE_ = .0904; at_eye = np.array([np.interp(-EYE_, s[1][FINE // 4:FINE // 2, 0], s[1][FINE // 4:FINE // 2, 1]) for s in sheets]); ZED = level_[np.abs(at_eye - .2109).argmin()]
@@ -171,8 +166,8 @@ down_, round_ = fold(veil); side_ = np.stack([np.cos(turn), 0 * turn, -np.sin(tu
 faces = way - side_ * (round_ / np.maximum(veil, .02))[..., None] - down_[..., None] * np.array([0, 1., 0]); faces /= np.linalg.norm(faces, axis=2, keepdims=True)
 def pieces(on, least=60):
     at = np.flatnonzero(on); cut = np.flatnonzero(np.diff(at) > 1); return [(a[0], a[-1] + 1) for a in np.split(at, cut + 1) if len(a) >= least]
-for (r, full, _), up, face_, over_nose, over_ear in zip(sheets, lift, faces, at_nose, at_ear):
-    q = np.abs(full[:, :3]); off = (over_nose * np.exp(-((q[:, 0] - .018) / .013) ** 2 - ((q[:, 1] - .0745) / .009) ** 2) ** .5)[:, None]; off = np.maximum(off, over_ear[:, None]); full[:, 3:6] = full[:, 3:6] * (1 - off) + face_ * off   # not the inside of a nostril
+for (r, full, _), up, face_, over_nose in zip(sheets, lift, faces, at_nose):
+    q = np.abs(full[:, :3]); off = (over_nose * np.exp(-((q[:, 0] - .018) / .013) ** 2 - ((q[:, 1] - .0745) / .009) ** 2) ** .5)[:, None]; full[:, 3:6] = full[:, 3:6] * (1 - off) + face_ * off   # not the inside of a nostril
     clear = ss(.002, .014, seen_from_open(full[:, :3])); up = way * (up * clear)[:, None]; full[:, :3] += up; full[:, -3:] += up
     full = gaussian_filter1d(full, 5, axis=0, mode='wrap'); q = full[:, -3:]; ahead = np.roll(q, -1, 0) - q; step = np.linalg.norm(ahead, axis=1)
     lane_ = 1 - (1 - LANES.get(r, 1.)) * ss(.052, .040, np.abs(np.abs(full[:, 0]) - .096)) * (full[:, 2] > .05)   # LIDS: a little finer line by line towards the lashes
@@ -181,25 +176,36 @@ for (r, full, _), up, face_, over_nose, over_ear in zip(sheets, lift, faces, at_
     # away changes over many letters: at her temples and beside her nose it went to half and back within a word.
     flat = np.linalg.norm(ahead[:, :2], axis=1) / np.maximum(step, 1e-9); goal = np.exp(gaussian_filter1d(np.log(np.maximum(flat, .2)), 130, mode='wrap')); on = ss(.0, .06, q[:, 2]) * ss(-.40, -.30, q[:, 1])
     near2 = ss(.11, .08, np.abs(q[:, 0])) * ss(.03, .06, q[:, 1]) * ss(.20, .17, q[:, 1])   # NOSE: beside it only half as much, or from the side a word runs from wide to narrow
-    pace_ = gaussian_filter1d(1 / size_ * step * (1 + (np.clip(np.maximum(flat, .2) / goal, .94 - .49 * ss(.06, .10, np.abs(q[:, 0])), 1.40 - .24 * near2) - 1) * on), 26, mode='wrap'); far = np.concatenate([[0], np.cumsum(pace_)])
+    near3 = ss(.165, .200, np.abs(q[:, 0])) * ss(.035, .075, q[:, 1]) * ss(.245, .205, q[:, 1])   # EARS: nor are words drawn together where her cheek turns away before an ear
+    # EARS: an ear is never seen from the side: its letters stand further apart, and look like the others when she turns.
+    wide_ = 1 + EAR_WIDE * gaussian_filter1d(ears.on_ear(full[:, 0], full[:, 1], full[:, 2]), 30, mode='wrap')
+    pace_ = gaussian_filter1d(1 / size_ / wide_ * step * (1 + (np.clip(np.maximum(flat, .2) / goal, .94 - .14 * near2 - .49 * ss(.06, .10, np.abs(q[:, 0])) * (1 - near2), 1.40 - .24 * near2 - .40 * near3) - 1) * on), 26, mode='wrap'); far = np.concatenate([[0], np.cumsum(pace_)])
     slope_ = step / (2 * np.pi / FINE)
-    for a, b in ([(0, FINE)] if r % 2 == 0 else pieces(finer(full), 24)):
+    if r in hangs_:
+        ray_, tri_, bar_ = hangs_[r]; on_skin = (P[tri_] * bar_[..., None]).sum(1); net_n = full[ray_, 3:6]; hangs_[r] = np.column_stack([tri_, bar_[:, 1:], full[ray_, :3] - on_skin, net_n / np.linalg.norm(net_n, axis=1, keepdims=True)])
+    if r % 2:   # what would be said there is passed over, or every line above it would say something else
+        if -.185 < r * GAP / 2 < -.108: passed += [(len(rows), int(round((far[b] - far[a]) / PITCH))) for a, b in pieces((gaussian_filter1d(full[:, 4], 12, mode='wrap') < -.42) & (full[:, 2] > .03), 24)]
+        continue
+    for a, b in [(0, FINE)]:
         long = far[b] - far[a]; n = int(round(long / PITCH))
         if n < 24: continue
-        at = far[a] + np.arange(n) * long / n if r % 2 == 0 else far[a] + np.arange(n) * long / (n - 1); look = lambda k: np.interp(at, far, np.append(k, k[0])); g = np.stack([look(full[:, k]) for k in range(full.shape[1])], 1)
+        at = far[a] + np.arange(n) * long / n; look = lambda k: np.interp(at, far, np.append(k, k[0])); g = np.stack([look(full[:, k]) for k in range(full.shape[1])], 1)
         slope = np.interp(at, far[:-1], slope_) / np.maximum(np.hypot(*(g[:, -3:] - MID)[:, [0, 2]].T), .02)   # how steeply the skin runs in or out here
         rows.append((r, g, long / n, slope, look(size_)))
 print(len(rows), 'lines,', sum(len(g) for _, g, *_ in rows), 'letters')
 
 # Neighbours: for telling when lines are being folded into each other.
-start = np.cumsum([0] + [len(g) for _, g, *_ in rows]); over = np.full(start[-1], -1.); under = over.copy()
+start = np.cumsum([0] + [len(g) for _, g, *_ in rows]); lines_ = {r: (start[i], len(g)) for i, (r, g, *_) in enumerate(rows)}
+os.makedirs(out, exist_ok=True); np.concatenate([np.array([lines_[r] for r in range(THROAT[0], THROAT[1] - 1, -2)]).ravel(), np.concatenate([hangs_[r] for r in range(THROAT[0], THROAT[1] - 1, -1)]).ravel()]).astype('<f4').tofile(out + '/throat.bin')
+over = np.full(start[-1], -1.); under = over.copy()
 # Told apart as they look from in front, where a fold brings lines together.
 deep_ = np.array([1, 1, .4]); far_ = np.zeros(start[-1]); trees = [cKDTree(g[:, -3:] * deep_) for _, g, *_ in rows]
 for i in range(len(rows)):
     r = rows[i][0]; far = 1 if r % 2 else next(2 * f for f in (1, 2, 4, 8) if f == 8 or (r // 2) % (2 * f))
     far_[start[i]:start[i + 1]] = np.log2(max(far / 2, 1))   # how many lines off that is: 1, 2, 4 or 8
     for near, to in ((over, r + far), (under, r - far)):
-        best = np.full(len(rows[i][1]), GAP / 2 * far * 1.8)
+        q_ = rows[i][1]; flat_ = ss(.0, .03, q_[:, 2]) * ss(-.095, -.115, q_[:, 1]) * ss(-.24, -.20, q_[:, 1])   # JAW: where her skin is nearly level the next line is a long way off along it, and is the next line all the same
+        best = GAP / 2 * far * 1.8 * (1 + 3 * flat_)
         for j in [j for j in range(len(rows)) if rows[j][0] == to]: d, k = trees[j].query(rows[i][1][:, -3:] * deep_); ok = d < best; best[ok] = d[ok]; near[start[i]:start[i + 1]][ok] = start[j] + k[ok]
 G = np.concatenate([g for _, g, *_ in rows]); slope = np.concatenate([s for *_, s, _ in rows]); size_ = np.concatenate([s for *_, s in rows]); n = len(G); p = G[:, :3]; nn = G[:, 3:6]; nn /= np.maximum(np.linalg.norm(nn, axis=1, keepdims=True), 1e-9); sh = G[:, 6:10]; mv = G[:, 10:10 + S * 3].reshape(n, S, 3); shut = G[:, -3:]
 
@@ -207,7 +213,7 @@ G = np.concatenate([g for _, g, *_ in rows]); slope = np.concatenate([s for *_, 
 # where lines would run into each other. For the writing it is taken up over the
 # whole forehead: this only slides it along the skin.
 tree = cKDTree(p)
-b = np.fromfile(src + '/skin.bin', '<f4'); bv, bs = int(b[0]), int(b[2]); mesh = b[4 + bv * 6:4 + bv * 6 + bs * bv * 6].reshape(bs, bv, 6)
+b = np.fromfile(src + '/skin.bin', '<f4'); bv, bs = int(b[0]), int(b[2]); mesh = b[4 + bv * 6:4 + bv * 6 + bs * bv * 6].reshape(bs, bv, 6); b[4:4 + bv * 6].reshape(bv, 6)[:, :3] = P[:bv]   # NOSE
 for name, by in more_.items(): mesh[A[name], :, :3] += by[:bv]   # LIPS
 def spread(names, share, by):
     """Share out what these shapes do over `by` of skin, for as much of it as share(place) says."""
@@ -242,7 +248,13 @@ def around(axis, spread, count):
 ball_ = G[:, -4]   # LIDS: a seat over an eye is inside her as she is lit, and says nothing about the light
 sky = visible(shut, nn, around(np.array([0., 0, 1]), 2., 160)); sun = visible(shut, nn, around(LAMP, .05, 64))
 tree = cKDTree(shut); d, k = tree.query(shut, 24); same = ((nn[k] * nn[:, None]).sum(2) > .5) * (ball_[k] < .02) * np.exp(-(d / .011) ** 2); soft = lambda a: (a[k] * (same if a.ndim == 1 else same[..., None])).sum(1) / np.maximum(same.sum(1) if a.ndim == 1 else same.sum(1)[:, None], 1e-6)
-sky = soft(sky); sun = soft(sun); nn = np.where(same.sum(1)[:, None] > 1e-6, soft(nn), nn); nn /= np.linalg.norm(nn, axis=1, keepdims=True)
+# EARS: but an ear keeps every fold, and its hollows are dark.
+an_ear = ears.on_ear(*p.T); nn_ = nn; open_ = ears.form(p[:, 2], p[:, 1])[1]
+sky = soft(sky); sun = soft(sun); nn = np.where(same.sum(1)[:, None] > 1e-6, soft(nn), nn); sky, sun = sky + (open_ * .97 - sky) * an_ear, sun + (open_ * .99 - sun) * an_ear; nn = nn + (nn_ - nn) * an_ear[:, None]; nn /= np.linalg.norm(nn, axis=1, keepdims=True)
+# NOSE: on her nose the light is asked of its form alone, not of the veil the lines lie on: the letters go on facing as that does.
+relief = nose_.Relief(P, outer); on_ = relief.over(p[:, 0], p[:, 1]) * (p[:, 2] > .15); here_ = np.flatnonzero(on_ > 0); o_ = on_[here_]; put_ = lambda a: relief.at(a, p[here_, 0], p[here_, 1])
+faces_ = np.round((relief.faces(p[here_, 0], p[here_, 1])[:, :2] * .5 + .5) * 1023); lit_from = np.full(n, -1.); lit_from[here_] = 2 + faces_[:, 0] + 1024 * faces_[:, 1]   # which way it faces, as one number for hue.bin
+sky[here_] = sky[here_] * (1 - o_) + put_(relief.occluded()) * o_; sun[here_] = sun[here_] * (1 - o_) + put_(relief.lit(nose_.LAMP)) * o_
 
 # LIDS: what lies over the crease of an eye stays where it is when the lid comes down
 # from under it. The writing on the lid itself is laid by rule.
@@ -262,6 +274,7 @@ seat = np.concatenate([p, (1 + red)[:, None], nn * size_[:, None], (np.round(sky
 
 rec = np.zeros((n, 8))
 for i, (r, g, pitch, *_) in enumerate(rows):
+    for m in [m for at_, m in passed if at_ == i and m >= 24]: text(m)
     k = slice(start[i], start[i + 1]); m = len(g); words = np.array(text(m)); pace = SPEED * (1 + .16 * np.sin(r * .45) + .10 * np.sin(r * 1.15 + 1)); rec[k] = np.column_stack([np.full((m, 6), [start[i], m, 0, round(pace, 3), pitch, 1 - r % 2]), words, np.full(m, -1)]); rec[k, 2] = np.arange(m)
 # What is kept: the wisps. Teeth and tongue are written by eyes.py now.
 H = np.fromfile(src + '/head.bin', '<f4'); hn, hs = int(H[0]), int(H[1]); old = H[16:16 + hn * 8].reshape(hn, 8); at = 16 + hn * 8; om = H[at:at + S * hn * 3].reshape(S, hn, 3); orec = H[at + S * hn * 3:].reshape(hn, 8)
@@ -269,7 +282,7 @@ bite = np.flatnonzero(old[:hs, 3] < -.02)[:0]; lead = np.unique(orec[bite, 0]).a
 moved = {a: n + int(np.searchsorted(bite, a)) for a in lead}; br = orec[bite].copy(); br[:, 0] = [moved[int(a)] for a in br[:, 0]]; wi = np.arange(hs, hn)[:WISPS]; total = n + len(bite) + len(wi); wr = orec[wi].copy(); wr[:, 7] = np.arange(n + len(bite), total)
 rest = np.concatenate([seat, old[bite], old[wi]]); moves = np.concatenate([mv.transpose(1, 0, 2), om[:, bite], om[:, wi]], 1); rec = np.concatenate([rec, br, wr]); head = H[:16].copy(); head[:4] = [total, n + len(bite), S, PITCH / .53 / 1.3]
 os.makedirs(out, exist_ok=True); np.concatenate([head, rest.ravel(), moves.ravel(), rec.ravel()]).astype('<f4').tofile(out + '/head.bin')
-hue = np.zeros((total, 4)); hue[:, [0, 3]] = -1; hue[:n] = np.stack([under, np.where(lash > .02, -lash, np.maximum(brow, nose)), hair * .9 + far_, over], 1); hue.astype('<f4').tofile(out + '/hue.bin')
+hue = np.zeros((total, 4)); hue[:, [0, 3]] = -1; hue[:n] = np.stack([under, np.where(lit_from > 0, lit_from, np.where(lash > .02, -lash, np.maximum(brow, nose))), hair * .9 + far_, over], 1); hue.astype('<f4').tofile(out + '/hue.bin')
 b.tofile(out + '/skin.bin')
 for f in ('shade.bin',):
     if os.path.abspath(src) != os.path.abspath(out): shutil.copy(f'{src}/{f}', f'{out}/{f}')

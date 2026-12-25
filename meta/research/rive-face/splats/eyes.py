@@ -33,7 +33,7 @@ WHITES = 25                                   # lines over the white
 def graded(first, pitch, grow, count): p = pitch * grow ** np.arange(count); return list(zip(first + np.cumsum(p) - p[0], p * 1.12))
 DEEP = .0255   # the finer writing of a lid in the middle, up to the lowest line of her skin on it, as in letters.wgsl
 LID, UNDER = [(.0012, .0031), (.0049, .0036), (.0081, .0037), (.0115, .0040), (.0152, .0044), (.0192, .0049)], [(.0014, .0029), (.0046, .0036)]     # the lashes are the first
-BROW = [(o, .0031) for o in (-1., -1 / 3, 1 / 3, 1.)]
+BROW = [(o, .0040) for o in (-1.5, -.5, .5, 1.5)]
 WIDTH, PACE, BROWS = .140, .545, .118     # how long a line is, a letter against its height, and a brow
 rows = []
 def words_(line):
@@ -117,34 +117,17 @@ for lip, lanes in enumerate(LIP_ROWS):
         seed = rng.random(); line = ring(LIP_COUNT, 1.5); reach = words_(line)
         for i, g in enumerate(line):
             if g >= 0: rows.append([[pole, pole, pole, g + 64 * 6], [0, 0, i, LIP_COUNT], [lane, lip, 8, seed], [reach[i], 0, 0, 0]])
-# EARS: writing that curves along each ear, in lines from the rim in to the hollow, and a few dim ones round inside it.
-# `earLetter` places it. A line is kept as EAR_AT places along it, in rows of its own that are never drawn: where it
-# is, how tall it is there, and how much is seen of it, for the ear on her right. The other is its mirror image.
-EAR_AT, EAR_STEP = 32, .0029
+# EARS: five lines of small letters along the rim of each ear, the last three seen only from in front, for no line of her skin can draw a curve: `earLetter` places them.
+RIMS, RIM_LONG = ((.955, .0066), (.815, .0056), (.700, .0052), (.565, .0052), (.435, .0052)), .285        # how far out, how tall; and how long a line is, a little more than the rim
+for ear, x in enumerate((-.25, .25)):
+    pole = np.flatnonzero(kind[:v] == 0); pole = pole[np.linalg.norm(P[pole] - [x, .134, -.095], axis=1).argmin()]
+    for r, size in RIMS:
+        seed = rng.random(); line = about(round(RIM_LONG / (PACE * size * 1.06)))
+        for i, g in enumerate(line):
+            if g >= 0: rows.append([[pole, pole, pole, g + 64 * 6], [0, 0, i, len(line)], [r, ear, 9, seed], [size, 0, 0, 0]])
 import trimesh
 from scipy.interpolate import CubicSpline
 from scipy.ndimage import gaussian_filter1d
-RIM_ = np.array([(-.036, .1490), (-.046, .1565), (-.062, .1610), (-.080, .1585), (-.096, .1490), (-.105, .1365), (-.107, .1220), (-.102, .1060), (-.092, .0890), (-.080, .0710), (-.068, .0550), (-.054, .0435), (-.036, .0335), (-.018, .0300), (-.004, .0370)])
-HOLLOW = np.array([(-.040, .1360), (-.047, .1400), (-.056, .1400), (-.064, .1360), (-.070, .1280), (-.073, .1190), (-.073, .1100), (-.070, .0990), (-.064, .0880), (-.057, .0800), (-.049, .0765), (-.040, .0745), (-.031, .0720), (-.021, .0660), (-.011, .0550)])
-DEEPEST = np.array([-.043, .1060]); u_ = np.linspace(0, 1, len(RIM_)); fine_ = np.linspace(0, 1, 400); rim_, hollow_ = CubicSpline(u_, RIM_)(fine_), CubicSpline(u_, HOLLOW)(fine_)
-side = trimesh.Trimesh(P, T[(kind[T] == 0).all(1)], process=False); base = len(d) + len(rows)
-LANES_ = [(.10, 0., 1.), (.37, 0., 1.), (.64, 0., 1.), (.91, 0., 1.), (1., .32, .6), (1., .62, .5)]
-place = []; pole = np.flatnonzero((kind[:v] == 0) & (P[:v, 0] < -.22)); poles = [pole[np.linalg.norm(P[pole] * [s, 1, 1] - [-.245, .12, -.09], axis=1).argmin()] for s in (1, 1)]
-poles[1] = np.flatnonzero(kind[:v] == 0)[np.linalg.norm(P[:v][kind[:v] == 0] - [.245, .12, -.09], axis=1).argmin()]
-for t_, in_, seen_ in LANES_:
-    c = rim_ + (hollow_ - rim_) * t_; c = c + (DEEPEST - c) * in_; far = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1))])
-    wide = np.linalg.norm(hollow_ - rim_, axis=1) * .27; at_ = np.linspace(0, far[-1], EAR_AT); c, wide = (np.column_stack([np.interp(at_, far, c[:, k]) for k in (0, 1)]), np.interp(at_, far, wide)); L_ = far[-1]
-    q, r, _ = side.ray.intersects_location(np.column_stack([np.full(EAR_AT, -.7), c[:, 1], c[:, 0]]), np.tile([1., 0, 0], (EAR_AT, 1)), multiple_hits=False); x = np.interp(np.arange(EAR_AT), np.sort(r), q[np.argsort(r), 0]); x = gaussian_filter1d(x, 1.2, mode='nearest')
-    if in_ > 0: wide = wide * 0 + .0055; x = place[3][1] + .020 * in_   # on a veil over the hollow, or her cheek would hide them
-    place.append((c, x, np.minimum(wide * 1.16, .0062), L_, seen_)); print('ear line', round(L_, 3), 'letters', round(L_ / EAR_STEP), 'apart', wide.min().round(4), wide.max().round(4))
-for lane, (c, x, tall_, L_, seen_) in enumerate(place):
-    ends = np.minimum(np.arange(EAR_AT), np.arange(EAR_AT)[::-1]) / (EAR_AT - 1)
-    for k in range(EAR_AT): rows.append([[poles[0]] * 3 + [64 * 6], [x[k], c[k, 1], c[k, 0], tall_[k]], [lane, 0, 10, 0], [seen_ * paint.ss(-.01, .07, ends[k]), 0, 0, 0]])
-for eye in (0, 1):
-    for lane, (c, x, tall_, L_, seen_) in enumerate(place):
-        count = round(L_ / EAR_STEP); seed = rng.random()
-        for i, g in enumerate(ring(count, 4)):
-            if g >= 0: rows.append([[poles[eye]] * 3 + [g + 64 * 6], [0, 0, i, count], [lane, eye, 9, seed], [base + lane * EAR_AT, 0, 0, 0]])
 rows = np.array(rows, float); d = np.concatenate([d, rows])
 
 # Every edge of skin that could be the edge of the opening: near the ball, by the lashes.
@@ -174,12 +157,12 @@ mid = np.array(sorted(mid, key=lambda k: seats[k, 1])); drop = np.diff(jaw[mid])
 # FOLDS: curves on her skin that the writing round an eye keeps to. At each of COLS
 # places: three points and a place between them, the way it faces and the light there, and one
 # number more. First the line of her skin over the crease and the first one clear under the
-# eye, which are seats; then the brow, on the mesh, with half its height; then the lowest line of the lid.
+# eye, which are seats; then the brow, seats too, with half its height; then the lowest line of the lid.
 COLS, SPAN = 48, 1.5
 ss = paint.ss; A = paint.A; outer = T[(kind[T] == 0).all(1)]
 def arc(ax): u = (ax - .036) / .112; return paint.ARCH[0] + paint.ARCH[1] * u - paint.ARCH[2] * np.clip(u, -.5, 1.3) ** 3
 INNER, OUTER = .033, .150                  # where it begins and ends
-def thick(ax): g = np.clip((ax - INNER) / (OUTER - INNER), 0, 1); return .0066 * (.90 + .10 * ss(0, .16, g)) * (1 - .36 * g ** 1.5)
+def thick(ax): return .0039 + 0 * ax      # from one of its lines to the next; how that changes along it is `browTaper` in letters.wgsl
 import trimesh
 from scipy.spatial import cKDTree
 from scipy.ndimage import gaussian_filter1d
@@ -189,6 +172,7 @@ seats = head[16:16 + n * 8].reshape(n, 8)[:skin]; tree = cKDTree(seats[:, :3]); 
 every = np.unique(rec[:skin, 0]).astype(int); seats_of = lambda r: (lambda k: k[seats[k, 2] > .03])(np.arange(r, r + int(rec[r, 1])))
 def crossing(r): k = seats_of(r); return np.interp(-.0904, seats[k, 0], seats[k, 1]) if len(k) and seats[k, 0].min() < -.12 else 9.
 heights = np.array([crossing(r) for r in every]); down_ = every[np.argsort(-heights)]; zed = int(np.flatnonzero(down_ == every[np.abs(heights - .2109).argmin()])[0]); ZED, FOOT, LANES = down_[zed], down_[zed + 7], down_[zed + 1:zed + 5]
+BROW_ROW = every[np.abs(np.array([np.interp(-.09, seats[seats_of(r), 0], seats[seats_of(r), 1]) if len(seats_of(r)) and seats[seats_of(r), 0].min() < -.12 else 9. for r in every]) - arc(.09)).argmin()]
 moves = head[16 + n * 8:16 + n * 8 + int(head[2]) * n * 3].reshape(-1, n, 3)[:, :skin]
 def pose(blink):                # calm, with her lids this far down
     w = np.zeros(len(M)); s = lambda k, a: [w.__setitem__(A[k + e], a) for e in 'LR']
@@ -212,12 +196,12 @@ def rise(x, y, z):               # how far a closed lid stands before the seats 
 for eye in (0, 1):
     first_ = seats_of(ZED); first_ = first_[np.sign(seats[first_, 0]) == eye * 2 - 1]; up_ = rise(*calm[first_].T); up_ = lambda x, a=calm[first_, 0], d=up_: np.interp(x, a, d)
     upper = seats_of(LANES[0]); line_ = lambda x: np.interp(x, calm[upper, 0], calm[upper, 1])
-    for r, low in zip(LANES, BELOW):
+    for r, low in zip(LANES, BELOW):   # the uppermost is told by 2 more in its fourth number
         k = seats_of(r); k = k[(np.sign(seats[k, 0]) == eye * 2 - 1) & (np.abs(np.abs(seats[k, 0]) - MID) < .080)]; x = calm[k, 0]; m = (np.abs(x) - MID) / WIDE
         lie = line_(x) - calm[k, 1]; at_ = np.argsort(m); end = lambda s: np.interp(s, m[at_], lie[at_]); g = ss(1.30, 1.0, np.abs(m))
         by = np.maximum(1 - np.abs(m) ** 2.2, 0); to = (end(-1.12) + (end(1.12) - end(-1.12)) * ss(-1, 1, m)) * (1 - by) + low * by
         out_ = np.maximum(rise(x, calm[k, 1] + g * (lie - to), calm[k, 2]) - up_(x), 0) * ss(1.45, .95, np.abs(m)); away_ = calm[k, 2] + out_ - np.interp(x, calm[first_, 0], calm[first_, 2]); out_ += (gaussian_filter1d(away_, 8., mode='nearest') - away_) * ss(1.60, 1.30, np.abs(m))   # and never steps back sharply at the edge of the socket
-        lids.append(np.column_stack([k, g * (lie - to), g * 0, ss(1.06, 1.02, np.abs(m)), out_])); lowest_[eye] = x, line_(x) - lie + g * (lie - to)
+        lids.append(np.column_stack([k, g * (lie - to), g * 0, ss(1.06, 1.02, np.abs(m)) + 2 * (low == 0), out_])); lowest_[eye] = x, line_(x) - lie + g * (lie - to)
         print('lid line, from side to side', np.interp(np.linspace(-1.2, 1.2, 9), m[at_], (lowest_[eye][1])[at_]).round(4))
     x, y = lowest_[eye]; at_ = np.argsort(x); lowest_[eye] = lambda q, x=x[at_], y=y[at_], eye=eye: np.interp(q, x, y) - lashOf(eye, q)   # how deep the finer writing under it is
     for i in range(-4, 0): lids[i][:, 2] = lowest_[eye](calm[lids[i][:, 0].astype(int), 0])
@@ -228,9 +212,9 @@ for eye, c in enumerate((h[4:8], h[8:12])):
     xs = c[0] + np.linspace(-1, 1, COLS) * SPAN * c[3]; side = np.sign(c[0])
     long = side * np.linspace(INNER, OUTER, COLS)[::int(side)]
     for which in range(4):
-        if which == 2:
-            o = np.column_stack([long, arc(np.abs(long)), np.full(COLS, .7)]); q, r, t = front.ray.intersects_location(o, np.tile([0, 0, -1.], (COLS, 1)), multiple_hits=False)
-            assert len(r) == COLS; i = np.argsort(r); q, t = q[i], outer[t[i]]; bar = trimesh.triangles.points_to_barycentric(P[t], q)[:, 1:]; more = thick(np.abs(long))
+        if which == 2:            # BROWS: in the place of one of her lines, so that it stays midway between the next two whatever she feels
+            k = seats_of(BROW_ROW); j = np.clip(np.searchsorted(seats[k, 0], long), 1, len(k) - 1); a, b_ = k[j - 1], k[j]; f = np.clip((long - seats[a, 0]) / (seats[b_, 0] - seats[a, 0]), 0, 1)
+            t = np.column_stack([a, b_, b_]); bar = np.column_stack([f, 0 * f]); q = seats[a, :3] * (1 - f[:, None]) + seats[b_, :3] * f[:, None]; more = thick(np.abs(long)); print('brow, off its arch', (q[::8, 1] - arc(np.abs(long[::8]))).round(4), 'at her nose', np.interp(0, seats[k, 0], seats[k, 1]).round(4))
         else:                     # a line of her skin itself, from seat to seat
             k = seats_of((ZED, FOOT, 0, LANES[-1])[which]); j = np.clip(np.searchsorted(seats[k, 0], xs), 1, len(k) - 1); a, b_ = k[j - 1], k[j]; f = np.clip((xs - seats[a, 0]) / (seats[b_, 0] - seats[a, 0]), 0, 1)
             t = np.column_stack([a, b_, b_]); bar = np.column_stack([f, 0 * f]); q = seats[a, :3] * (1 - f[:, None]) + seats[b_, :3] * f[:, None]; more = lowest_[eye](xs)
@@ -280,7 +264,7 @@ lipTies = np.array(lipTies)
 # What the lines of the head leave to these: her brows. Round her eyes the shader stops them.
 ax = np.abs(seats[:, 0]); y = seats[:, 1]; 
 # The brow test in vsGlyph (`browAt`) does that now, a word at a time and as it is seen.
-hue[:skin, 1] = np.where(y > .15, 0, np.maximum(hue[:skin, 1], 0))
+hue[:skin, 1] = np.where((y > .15) & (hue[:skin, 1] < 2), 0, np.maximum(hue[:skin, 1], 0))   # NOSE: from 2 up it is which way her nose faces
 # LIDS: the four are marked, and neither they nor those beside them ask each other for room.
 lane = np.isin(rec[:skin, 0], LANES) & (seats[:, 2] > .05) & (np.abs(np.abs(seats[:, 0]) - MID) < .080)
 for at_ in (0, 3): k = hue[:skin, at_].astype(int); near = (k >= 0) & (seats[:, 2] > .05) & (np.abs(np.abs(seats[:, 0]) - MID) < .080); hue[:skin, at_] = np.where(near & (lane | lane[np.clip(k, 0, skin - 1)]), -2, hue[:skin, at_])
@@ -288,5 +272,5 @@ hue[:skin, 1] = np.where(lane, -.25, hue[:skin, 1])
 # LIPS: the last line of the upper lip is marked, for the shader to take it away while the lips are pressed.
 last = np.arange(skin)[rec[:skin, 0] == rec[mid[lowest + 1], 0]]; last = last[:0]   # LIPS: no longer marked: her lips have writing of their own
 top = np.zeros(8); top[:8] = [len(d), v, E, balls, len(edges), mid[lowest + 1], mid[lowest], len(folds)]
-np.concatenate([top, eyes, d.ravel(), hue.ravel(), edges.ravel(), folds.ravel(), lipTies.ravel(), lids.ravel()]).astype('<f4').tofile(out + '/splats.bin')
+np.concatenate([top, eyes, d.ravel(), hue.ravel(), edges.ravel(), folds.ravel(), lipTies.ravel(), np.fromfile(src + '/throat.bin', '<f4'), lids.ravel()]).astype('<f4').tofile(out + '/splats.bin')   # THROAT: from even.py
 print(len(rows), 'letters in her eyes,', len(edges), 'edges round them')
