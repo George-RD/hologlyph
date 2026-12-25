@@ -24,6 +24,8 @@ STEEP, SLOW, REACH = .95, .45, 260   # how steeply a line may run in, and how fa
 GAP, PITCH, SPEED, WISPS = .0080, .00435, .56, 1500
 LAMP = np.array([-.62, .52, .59]); LAMP /= np.linalg.norm(LAMP)
 P, T, M, kind, shade, h, v = paint.load(src); paint.REST = P; S = len(M)
+more_ = paint.rounder(P, M, kind)   # LIPS: round ones, however she moves them
+for name, by in more_.items(): M[A[name]] += by
 w = np.zeros(33); w[A['blinkL']] = w[A['blinkR']] = 1; w[A['smileL']] = w[A['smileR']] = .58; w[A['cheekL']] = w[A['cheekR']] = .44; w[A['squintL']] = w[A['squintR']] = .24; w[A['browL']] = w[A['browR']] = .12; w[A['browIn']] = .10; w[A['frownIn']] = .2; N = paint.normals(P + np.tensordot(w, M, 1), T)
 # LIDS: lit as they are shut, but laid as they are open, over the balls of her eyes.
 lit_as = w.copy(); w[A['blinkL']] = w[A['blinkR']] = .08; w[A['arcL']] = w[A['arcR']] = .29; Q = P + np.tensordot(w, M, 1); shut_ = P + np.tensordot(lit_as, M, 1)
@@ -57,8 +59,7 @@ def grain(p):
     nose_ = np.hypot(ax, np.maximum(np.abs(p[:, 1] - .11) - .05, 0)) - .030 + 1 * (p[:, 2] < .17)     # down her nose
     brow_ = brow_at(p); brow_ = np.hypot(brow_[0], brow_[1]) - .006
     small = np.minimum.reduce([to + (1 - to) * ss(0., far, np.maximum(d, 0)) for d, to, far in ((brow_, BROW_, .022), (box, EYES_, .060), (lips_, FINE_, .040), (nose_, NOSE_, .040))])
-    ear = ss(.200, .212, ax) * ss(-.06, -.02, p[:, 1]) * ss(.21, .17, p[:, 1])   # EARS: closer, so that a turned ear has words on it and not scraps
-    return (small * front + 1 - front) * (1 - .22 * ear)
+    return small * front + 1 - front
 # Her brow, as the skin under it lies in the pose the lines are laid in.
 def arc_(ax): u = (ax - .036) / .112; return ARCH[0] + ARCH[1] * u - ARCH[2] * u ** 3
 at_ = (np.abs(P[:, 1] - arc_(np.abs(P[:, 0]))) < .012) & (np.abs(P[:, 0]) > .025) & (np.abs(P[:, 0]) < .15) & (P[:, 2] > .05) & (kind == 0); up_ = np.polyfit(np.abs(P[at_, 0]), (Q - P)[at_, 1], 2); print('brow raised', np.polyval(up_, [.03, .09, .14]).round(4))
@@ -74,12 +75,14 @@ for c in paint.CONTOUR:
     q_, r_, t_ = trimesh.Trimesh(P, outer, process=False).ray.intersects_location(np.column_stack([bow_, c(bow_), np.full(60, .7)]), np.tile([0, 0, -1.], (60, 1)), multiple_hits=False)
     q_ = (Q[outer[t_]] * trimesh.triangles.points_to_barycentric(P[outer[t_]], q_)[..., None]).sum(1); round_lips.append(q_[np.argsort(q_[:, 0])])
 round_lips[0][:, 1] = np.where(np.arange(60) < round_lips[0][:, 1].argmax(), round_lips[0][:, 1].max() * .7 + round_lips[0][:, 1] * .3, round_lips[0][:, 1])   # not down into the dip of the bow
+first_ = [np.ceil(way * c[0, 1] / GAP + .60) - way * c[0, 1] / GAP for c, way in zip(round_lips, (1, -1))]; print('nearest line to her lips', first_)   # how far off it would lie, in lines
 def make_way(ax, y):
     out = 0 * y
-    for c, way, least, far, from_ in ((round_lips[0], 1, .52, 4.4, 0.), (round_lips[1], -1, .64, 6., -.2)):
+    # The nearest whole line above and below lies just clear of them, wherever the lines happen to fall.
+    for c, way, least, far, from_ in ((round_lips[0], 1, .82, 4.4, first_[0]), (round_lips[1], -1, .90, 6., first_[1])):
         w = ss(c[-1, 0] * (1 if way > 0 else 1.25), c[-1, 0] * (.55 if way > 0 else .72), ax) * (.7 + .3 * ss(.012, .040, ax) if way > 0 else 1);   # less under her nose, where there is little room
         d = (y - np.interp(ax, c[:, 0], c[:, 1])) * way / GAP
-        to = np.where(d < from_, least + (d - from_) * 3, least + (d - from_) * (far - least) / (far - from_)); out += np.where((d < far) & (d > -1.2), (to - d) * w * way * GAP, 0)
+        to = np.where(d < from_, least + (d - from_) * 1.4, least + (d - from_) * (far - least) / (far - from_)); out += np.where((d < far) & (d > -.2), (to - d) * w * way * GAP, 0)
     return out
 def lean(x, y, y0):
     """How far the line through here has been moved to follow what it is on."""
@@ -93,15 +96,11 @@ def lean(x, y, y0):
     bow = np.minimum(np.abs(ax - .094) / .060, 1.) ** 2.4 * ss(0., .040, ax) * ss(.200, .148, ax) * np.where(ax < .094, .35, 1.)
     d = d - np.where(ax < .094, .0085, .0050) * bow * ss(.150, .212, y0) * ss(.285, .222, y0) + .0035 * bow * ss(.168, .148, y0) * ss(.085, .125, y0)
     # NOSE: under the tip they bow down, round it, and are taken up again over the lines to either side.
-    d = d - .0045 * np.exp(-(x / .021) ** 2) * np.exp(-((y0 - .076) / np.where(y0 < .076, .026, .034)) ** 2)
+    d = d - .0028 * np.exp(-(x / .021) ** 2) * np.exp(-((y0 - .076) / np.where(y0 < .076, .026, .034)) ** 2)
     # Her brow is written along itself, not across, and lies halfway between two lines: those two
     # give way to its own, and the next above and below are whole.
     u = np.clip(ax, .036, .148); at = arc_(u) + np.polyval(up_, u); to = (np.floor((arc_(.09) + np.polyval(up_, .09)) / GAP) + .5) * GAP; near = ss(.235, .150, ax)
     return d + .87 * (at - to) * np.exp(-((y - at) / np.where(y < at, .036 + .026 * ss(.095, .140, ax), .036 + .020 * ss(.110, .150, ax))) ** 2) * near   # beside her eyes it is taken up over more lines, or they bunch on the cheek
-
-def ear_bow(y0):
-    """EARS: over one the lines swell apart a little, up at its top and down at its foot, as round a shell."""
-    u = (np.abs(turn) - 1.62) / .24; return .008 * np.clip((y0 - .095) / .075, -1, 1) * ss(.055, .0, np.abs(y0 - .095) - .075) * np.maximum(1 - u * u, 0) ** 2
 
 # The opening of each eye, seen from the front with the lids at rest: nothing is written over it.
 everything = trimesh.Trimesh(P, T, process=False); g = np.stack(np.meshgrid(np.linspace(.025, .16, 190), np.linspace(.12, .23, 160), indexing='ij'), -1).reshape(-1, 2)
@@ -136,7 +135,7 @@ for r in range(2 * int(np.ceil(-.56 / GAP)), 2 * int(.503 / GAP) + 1):   # odd o
         o = MID + way * 1.2; o[:, 1] = y; p, ray, t = skin.ray.intersects_location(o, -way, multiple_hits=False)
         ok = ((p - MID)[:, [0, 2]] * way[ray][:, [0, 2]]).sum(1) > .004; p, ray, t = p[ok], ray[ok], t[ok]
         if len(ray) < FINE * .5: break
-        x[:] = np.interp(np.arange(FINE), ray, p[:, 0]); y = y0 + lean(x, y, y0) * (np.cos(turn) > .2) + ear_bow(y0); y += make_way(np.abs(x), y) * (np.cos(turn) > .2)
+        x[:] = np.interp(np.arange(FINE), ray, p[:, 0]); y = y0 + lean(x, y, y0) * (np.cos(turn) > .2); y += make_way(np.abs(x), y) * (np.cos(turn) > .2)
     if len(ray) < FINE * .5: continue
     b = np.clip(trimesh.triangles.points_to_barycentric(Q[outer[t]], p), 0, 1); b /= b.sum(1, keepdims=True); f = (field[outer[t]] * b[..., None]).sum(1)
     i = np.argsort(ray); full = np.stack([np.interp(np.arange(FINE), ray[i], f[i, k], period=FINE) for k in range(f.shape[1])], 1)
@@ -156,14 +155,13 @@ deep_ = np.array([((s[1][:, -3:] - MID) * way).sum(1) for s in sheets]); at_nose
 reach_ = np.arange(-60, 61); cloth_ = np.array([np.max([np.roll(d, k) - abs(k) * 2 * np.pi / FINE * SIDE * np.median(d) for k in reach_], 0) if a.max() > 0 else d for d, a in zip(deep_, at_nose)]); near_nose = np.flatnonzero(at_nose.max(1) > 0); veil = cloth_.copy()
 for i in near_nose: veil[i] = np.max([cloth_[j] - abs(level_[j] - level_[i]) * GAP / 2 * VEIL for j in range(max(i - 16, 0), min(i + 17, len(sheets)))], 0)
 veil = gaussian_filter1d(gaussian_filter1d(veil, 1.6, axis=0), 6, axis=1, mode='wrap'); lift = lift * (1 - at_nose) + np.maximum(veil - deep_, -.0015) * at_nose
-# EARS: they are written on a shell drawn over them, from the cheek to the rim, or every hollow would leave scraps of
-# lines at another size. What makes an ear of it is the light, in glyphs.wgsl.
-aside = np.abs(turn); at_ear = np.array([ss(1.22, 1.38, aside) * ss(2.08, 1.90, aside) * ss(-.012, .020, r * GAP / 2) * ss(.215, .180, r * GAP / 2) for r in level_])
-near_ear = np.flatnonzero(at_ear.max(1) > 0); shell_ = deep_.copy(); reach_ = np.arange(-120, 121)
-for i in near_ear: shell_[i] = np.max([np.roll(deep_[i], k) - abs(k) * 2 * np.pi / FINE * .60 * np.median(deep_[i]) for k in reach_], 0)
-shell = shell_.copy()
-for i in near_ear: shell[i] = np.max([shell_[j] - abs(level_[j] - level_[i]) * GAP / 2 * (2.4 if j > i else 1.0) for j in range(max(i - 12, 0), min(i + 13, len(sheets)))], 0)
-shell = gaussian_filter1d(gaussian_filter1d(shell, 1.2, axis=0), 14, axis=1, mode='wrap') + .001; lift = lift * (1 - at_ear) + (shell - deep_) * at_ear; veil = veil * (1 - at_ear) + shell * at_ear
+# EARS: an ear has writing of its own that curves along it (eyes.py). The lines of her head go by as if it were not there,
+# straight from her cheek to behind it, and the shader leaves out what would lie under it (`offEar`).
+aside = np.abs(turn); at_ear = np.array([ss(1.22, 1.31, aside) * ss(2.16, 2.04, aside) * ss(-.012, .020, r * GAP / 2) * ss(.215, .180, r * GAP / 2) for r in level_])
+near_ear = np.flatnonzero(at_ear.max(1) > 0); shell_ = deep_.copy();
+for i in near_ear:
+    for s in (-1, 1): k = np.flatnonzero((turn * s > 1.30) & (turn * s < 1.92)); shell_[i, k] = np.interp(turn[k], [turn[k[0]], turn[k[-1]]], [deep_[i, k[0]], deep_[i, k[-1]]])
+shell = gaussian_filter1d(gaussian_filter1d(shell_, 1.2, axis=0), 14, axis=1, mode='wrap') + .001; lift = lift * (1 - at_ear) + (shell - deep_) * at_ear; veil = veil * (1 - at_ear) + shell * at_ear
 # LIDS: four of these lines run on across an upper lid when it is shut, and ride with it (eyes.py, stage.as).
 # They are found by where they cross the middle of her eye, from the first that never moves downwards.
 EYE_ = .0904; at_eye = np.array([np.interp(-EYE_, s[1][FINE // 4:FINE // 2, 0], s[1][FINE // 4:FINE // 2, 1]) for s in sheets]); ZED = level_[np.abs(at_eye - .2109).argmin()]
@@ -210,6 +208,7 @@ G = np.concatenate([g for _, g, *_ in rows]); slope = np.concatenate([s for *_, 
 # whole forehead: this only slides it along the skin.
 tree = cKDTree(p)
 b = np.fromfile(src + '/skin.bin', '<f4'); bv, bs = int(b[0]), int(b[2]); mesh = b[4 + bv * 6:4 + bv * 6 + bs * bv * 6].reshape(bs, bv, 6)
+for name, by in more_.items(): mesh[A[name], :, :3] += by[:bv]   # LIPS
 def spread(names, share, by):
     """Share out what these shapes do over `by` of skin, for as much of it as share(place) says."""
     at = np.flatnonzero(share(p) > 0); near = tree.query_ball_point(p[at], by * 2.4); part = share(p)[at]

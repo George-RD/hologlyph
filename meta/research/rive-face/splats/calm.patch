@@ -1,6 +1,15 @@
 diff -ru a/film/main.as b/film/main.as
 --- a/film/main.as
 +++ b/film/main.as
+@@ -68,7 +68,7 @@
+         let t = this.clock;
+         let w = this.weights;
+         let face = this.face;
+-        let i = <i32>(t * 60);
++        let i = <i32>((t + 0.04) * 60);   // her lips set out a little before the sound, as lips do
+         for (let k = 0; k < 15; k++) face.says[k] = i >= 0 && i * 16 + 15 < this.speech.length ? this.speech[i * 16 + k] : 0;
+         let voice = this.energy(t);
+         let poise = face.poise;
 @@ -76,9 +76,10 @@
  
          // What it feels, by the clock: a smile here, a raised brow there.
@@ -27,7 +36,15 @@ diff -ru a/film/main.as b/film/main.as
 diff -ru a/live/main.as b/live/main.as
 --- a/live/main.as
 +++ b/live/main.as
-@@ -360,7 +360,7 @@
+@@ -97,6 +97,7 @@
+     gazeX: f32 = 0;
+     gazeY: f32 = 0;
+     boltAt: f32 = 0;
++    bolts: f32 = 0;            // STEADY: how many so far: chance is drawn from this, so that a storm is the same at any rate
+     boltX: f32 = 0.5;
+ 
+     override init(context: Context): bool {
+@@ -360,7 +361,7 @@
          this.eyeY += (ly - this.eyeY) * (1 - Mathf.exp(-dt * 26));
          let gaze = (pitch - faceY) * 0.9 - this.eyeY * 0.45 + poise.eyeY;
          face.move(w, dt, this.shut, gaze);
@@ -36,6 +53,19 @@ diff -ru a/live/main.as b/live/main.as
          w[TONGUE] = face.tongue;
          this.set4(GAZE, this.eyeX * 0.75 - (yaw - faceX) + poise.eyeX, gaze,
              0.95 + poise.glow * 0.2, 0.35 + wander(t, 2) * 0.3);
+@@ -393,9 +394,10 @@
+         this.set4(TINT, this.colour[0], this.colour[1], this.colour[2], 0.75);
+ 
+         // Lightning, whenever a storm has got going.
+-        if (this.storm > 0.85 && t > this.boltAt + 1.1 + chance(this.boltAt) * 1.8) {
++        if (this.storm > 0.85 && t > this.boltAt + 1.1 + chance(this.bolts * 5.3) * 1.8) {
+             this.boltAt = t;
+-            this.boltX = (chance(t + 3) > 0.5 ? 1 : -1) * (0.42 + chance(t + 7) * 0.3);
++            let n = (this.bolts += 1) * 5.3;
++            this.boltX = (chance(n + 3) > 0.5 ? 1 : -1) * (0.42 + chance(n + 7) * 0.3);
+         }
+         let since = t - this.boltAt;
+         let flash: f32 = this.boltAt > 0 && since < 0.9 ? Mathf.exp(-since * 6.5) * (0.62 + 0.38 * Mathf.sin(since * 75 + 1.2)) : 0;
 diff -ru a/live/scene.rml b/live/scene.rml
 --- a/live/scene.rml
 +++ b/live/scene.rml
@@ -65,7 +95,7 @@ diff -ru a/parts/body.wgsl b/parts/body.wgsl
      out.normal = bentNormal(stood(position), turned(normal, neck(position.y)));
      out.clip = frame.viewProj * vec4<f32>(out.world, 1.0);
      return out;
-@@ -185,6 +189,53 @@
+@@ -185,6 +189,68 @@
  }
  
  // Lightning: a jagged ribbon from the cloud to the ground, and two forks.
@@ -116,6 +146,21 @@ diff -ru a/parts/body.wgsl b/parts/body.wgsl
 +    return vec4<f32>(0.0);
 +}
 +
++// SPEED: the same two while she is whole. Nothing is asked of the weather, and the second, which only has what the
++// first left in front, throws nothing away, so that what is hidden is never worked out.
++@fragment
++fn fsFar(in: Glass) -> @location(0) vec4<f32> {
++    if (ramp(-0.49, -0.33, in.local.y) < 0.06) { discard; }
++    return vec4<f32>(0.0);
++}
++@fragment
++fn fsDim(in: Glass) -> @location(0) vec4<f32> {
++    let hem = ramp(-0.49, -0.33, in.local.y);
++    let turned_ = abs(dot(normalize(turned(in.local - vec3<f32>(0.0, 0.10, -0.06), neck(in.local.y))), normalize(frame.camera.xyz - in.world)));
++    let within_ = ramp(0.85, 0.65, length(in.normal)) * step(abs(in.local.x), 0.14);
++    return vec4<f32>(0.0, 0.0, 0.0, mix(0.70 * ramp(0.15, 0.75, turned_), 1.0, within_) * hem * step(0.06, hem) * (1.0 - frame.view.w));
++}
++
  struct Arc { @builtin(position) clip: vec4<f32>, @location(0) across: f32, @location(1) power: f32 }
  fn boltPoint(k: f32, fork: f32) -> vec3<f32> {
      let seed = frame.stream.w * 17.0 + fork * 5.0;
@@ -133,19 +178,60 @@ diff -ru a/parts/build.sh b/parts/build.sh
 diff -ru a/parts/common.wgsl b/parts/common.wgsl
 --- a/parts/common.wgsl
 +++ b/parts/common.wgsl
-@@ -25,6 +25,8 @@
+@@ -25,6 +25,10 @@
      voice3: vec4<f32>,
      warp: vec4<f32>,     // how far the head is bent into its weather, turn about its axis, way the wind draws it xy
      within: vec4<f32>,   // how rounded the lips are, which shades the teeth
 +    lids: vec4<f32>,     // how far shut her left eye and her right eye are, how far apart her lips (1 at rest)
 +    jaw: vec4<f32>,      // TEETH: how far down her jaw is, how far up the tip of her tongue
++    spun: vec4<f32>,     // SPEED: cos and sin of yaw, cos and sin of pitch
++    tipped: vec4<f32>,   // SPEED: cos and sin of roll. STEADY: how long this picture took
  }
  @group(0) @binding(0) var<uniform> frame: Frame;
+ 
+@@ -58,6 +62,12 @@
+ 
+ // The head turns on the neck; the shoulders stay where they are.
+ fn turned(v: vec3<f32>, w: f32) -> vec3<f32> {
++    // SPEED: all of her above the neck turns alike, by angles worked out once a frame.
++    if (w >= 1.0) {
++        let p1 = vec3<f32>(frame.tipped.x * v.x - frame.tipped.y * v.y, frame.tipped.y * v.x + frame.tipped.x * v.y, v.z);
++        let q1 = vec3<f32>(p1.x, frame.spun.z * p1.y - frame.spun.w * p1.z, frame.spun.w * p1.y + frame.spun.z * p1.z);
++        return vec3<f32>(frame.spun.x * q1.x + frame.spun.y * q1.z, q1.y, -frame.spun.y * q1.x + frame.spun.x * q1.z);
++    }
+     let a = frame.head.xyz * w;
+     let cz = cos(a.z); let sz = sin(a.z);
+     let cx = cos(a.y); let sx = sin(a.y);
+@@ -111,6 +121,7 @@
+ // grotesque; a plain form made of light is only on its way somewhere.
+ fn melting() -> bool { return frame.gate.x > 1.5 && frame.gate.x < 2.5; }
+ fn features(b: vec3<f32>) -> f32 {
++    if (frame.warp.x <= 0.0) { return 1.0; }   // SPEED
+     // Water takes her a part at a time, and the rest of her is still her.
+     if (melting()) { return ramp(0.62, 0.95, pulled(b)); }
+     return 1.0 - ramp(0.06, 0.34, frame.warp.x);
+@@ -131,6 +142,7 @@
+     return vec4<f32>(h, width, select(0.0, 1.0, place >= k), place);
+ }
+ fn pulled(b: vec3<f32>) -> f32 {
++    if (frame.warp.x <= 0.0) { return 1.0; }   // SPEED
+     let d = drain(b);
+     // Skin gives way in runs, some well ahead of the rest.
+     let runs = noise(vec3<f32>(b.x * 26.0, b.y * 3.5, b.z * 26.0)) * 0.7 + noise(vec3<f32>(b.x * 70.0, b.y * 9.0, b.z * 70.0)) * 0.3;
+@@ -260,6 +272,9 @@
+         // Rising out of the sea: whatever is above the water is head.
+         return ramp(-0.012, 0.05, world.y - swell(world.xz, frame.camera.w) - grain * 0.03) * step(0.001, hold);
+     }
++    // SPEED: held fast or let go altogether, the order she comes apart in does not matter.
++    if (hold >= 1.0) { return 1.0; }
++    if (hold <= 0.0) { return 0.0; }
+     return held(hold, frontKey(local, grain), 0.12);
+ }
  
 diff -ru a/parts/face.as b/parts/face.as
 --- a/parts/face.as
 +++ b/parts/face.as
-@@ -17,45 +17,51 @@
+@@ -17,45 +17,53 @@
  // What each sound asks for.  jaw   press tuck  funnel pucker smile stretch dimple upper lower shrug
  const ASKS: StaticArray<f32> = [
      /* sil */ 0.00, 0.0, 0.0, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00,
@@ -156,7 +242,7 @@ diff -ru a/parts/face.as b/parts/face.as
 -    /* oh  */ 0.23, 0.00, 0.00, 0.31, 0.80, 0.00, 0.00, 0.00, 0.00, 0.02, 0.00,
 -    /* ou  */ 0.05, 0.00, 0.00, 0.18, 1.08, 0.00, 0.00, 0.00, 0.00, 0.06, 0.00,
 +    /* oh  */ 0.20, 0.00, 0.00, 0.22, 0.75, 0.00, 0.00, 0.00, 0.05, 0.02, 0.00,
-+    /* ou  */ 0.03, 0.00, 0.00, 0.14, 0.95, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00,
++    /* ou  */ 0.09, 0.00, 0.00, 0.14, 0.95, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00,
      /* pp  */ 0.02, 1.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.04,
 -    /* ff  */ 0.03, 0.00, 1.00, 0.00, 0.00, 0.05, 0.00, 0.00, 0.10, 0.00, 0.22,
 +    /* ff  */ 0.03, 0.00, 1.00, 0.00, 0.00, 0.05, 0.00, 0.00, 0.05, 0.00, 0.22,
@@ -167,7 +253,7 @@ diff -ru a/parts/face.as b/parts/face.as
      /* ss  */ 0.00, 0.00, 0.00, 0.00, 0.00, 0.40, 0.20, 0.20, 0.38, 0.45, 0.02,
      /* nn  */ 0.07, 0.00, 0.00, 0.00, 0.00, 0.15, 0.02, 0.10, 0.45, 0.60, 0.00,
 -    /* rr  */ 0.05, 0.00, 0.00, 0.18, 0.56, 0.00, 0.00, 0.00, 0.15, 0.04, 0.00,
-+    /* rr  */ 0.04, 0.00, 0.00, 0.10, 0.50, 0.00, 0.00, 0.00, 0.20, 0.02, 0.00,
++    /* rr  */ 0.06, 0.00, 0.00, 0.10, 0.50, 0.00, 0.00, 0.00, 0.20, 0.02, 0.00,
  ];
  const PARTS: i32 = 11;
  // How long each takes to get there, in seconds. The jaw is bone, the lips are not.
@@ -178,9 +264,11 @@ diff -ru a/parts/face.as b/parts/face.as
 -export const FEELS: i32 = 10;
 +// How much harder than the shape needs each is driven while it is being changed,
 +// and for how long. A speaker's lower lip and jaw do the travelling; her upper lip and corners do little.
-+const DRIVE: StaticArray<f32> = [0.90, 0.0, 0.0, 0.30, 0.30, 0.30, 0.30, 0.30, 0.20, 2.60, 0.30];
++const DRIVE: StaticArray<f32> = [0.70, 0.0, 0.0, 0.30, 0.30, 0.30, 0.30, 0.30, 0.20, 1.15, 0.30];
 +const LAG: f32 = 0.075;
-+const TAKES: StaticArray<f32> = [0.072, 0.020, 0.024, 0.036, 0.036, 0.040, 0.036, 0.036, 0.024, 0.024, 0.028];
++// Her jaw and her lower lip take long enough that opening is seen as opening, not as a jump, and a sound too short to
++// get there only parts her lips a little. Lips that close on an M wait for neither: see `press`.
++const TAKES: StaticArray<f32> = [0.080, 0.020, 0.024, 0.036, 0.036, 0.040, 0.036, 0.036, 0.034, 0.052, 0.028];
 +
 +// What each mood is made of. The last five: lips that part a little of their
 +// own accord, the lower one easing off the upper, how much lower (or
@@ -216,7 +304,7 @@ diff -ru a/parts/face.as b/parts/face.as
  function unit(x: f32): f32 { return Mathf.min(1, Mathf.max(0, x)); }
  
  export class Face {
-@@ -68,10 +74,15 @@
+@@ -68,12 +76,19 @@
      poise: Poise = new Poise();
      parts: StaticArray<Weight> = new StaticArray<Weight>(PARTS);
      moods: StaticArray<Weight> = new StaticArray<Weight>(FEELS);
@@ -232,8 +320,23 @@ diff -ru a/parts/face.as b/parts/face.as
 +    gap: f32 = 0;              // how far her lips have been let apart: 0 together, 1 free
      stick: f32 = 1;            // how far the corners are still held together
      clock: f32 = 0;
++    time: f64 = 0;             // STEADY: the clock, kept finely enough to add to all day
++    blinks: f32 = 0;           // how many so far: chance is drawn from this, not from the clock, so she is the same at any rate
      blinkAt: f32 = 2.4;
-@@ -106,51 +117,74 @@
+     blunk: f32 = -9;           // when the last one ended
+ 
+@@ -91,8 +106,8 @@
+ 
+     /** One step, after poise.move(). `shut` closes the eyes from outside; `gaze` is how far up they look, in radians. */
+     move(w: Float32Array, dt: f32, shut: f32, gaze: f32): void {
+-        this.clock += dt;
+-        let t = this.clock;
++        this.time += dt;
++        let t = (this.clock = <f32>this.time);
+         w.fill(0);
+         let p = this.parts;
+         let poise = this.poise;
+@@ -106,51 +121,75 @@
              // However brief, an M, B or P closes: half meant, it is still a closure.
              if (k == 1) to = ramp(0.18, 0.5, to);
              to = Mathf.min(1.3, to);
@@ -266,9 +369,10 @@ diff -ru a/parts/face.as b/parts/face.as
          let tuck = p[2].x * (1 - press);
          let free: f32 = 1 - press;
 -        let apart = ramp(0.02, 0.08, jaw + (p[8].x + p[9].x) * 0.14) * free;
-+        // They meet at once, but part over two or three pictures, or a mouth would seem to jump open.
-+        this.gap = Mathf.min(ramp(0.02, 0.08, jaw + (p[8].x + p[9].x) * 0.14) * free, this.gap + dt / 0.085);
-+        let apart = this.gap;
++        // They meet at once, but part over four or five pictures, or a mouth would seem to jump open.
++        let to_: f32 = ramp(0.02, 0.08, jaw + (p[8].x + p[9].x) * 0.14) * free;
++        this.gap = Mathf.min(Mathf.max(to_, this.gap - dt / 0.045), this.gap + dt / 0.165);
++        let apart = ramp(0, 1, this.gap);   // slowly at first: between two M's there is no time to be seen open
          this.stick += ((apart > 0.5 ? 0 : 1) - this.stick) * (1 - Mathf.exp(-dt / <f32>(apart > 0.5 ? 0.085 : 0.03)));
          let seal = Mathf.max(1 - apart, tuck * 0.9);
          w[JAW] = jaw;
@@ -281,17 +385,18 @@ diff -ru a/parts/face.as b/parts/face.as
 +        w[PRESS] = press * 0.70;   // enough to meet: rolled in further, one lip is written over the other
 +        w[TUCK] = tuck * 0.80;
 +        w[FUNNEL] = (p[3].x + f[14] * idle_) * (1 - press * 0.9);
-+        w[PUCKER] = (p[4].x + f[14] * idle_ * 0.6) * (1 - press * 0.75);
++        w[PUCKER] = (p[4].x + f[14] * idle_ * 0.6) * (1 - press * 0.75) * (0.70 + 0.30 * apart);   // drawn together before they have parted, one would be written over the other
          w[STRETCH] = p[6].x * free;
          w[DIMPLE] = p[7].x * (1 - press * 0.8);
 -        w[UPPER] = p[8].x * apart;
 -        w[LOWER] = p[9].x * apart * (1 - tuck);
+-        w[SHRUG] = p[10].x;
 +        // Lips drawn round are drawn small, whatever comes next.
 +        let small: f32 = 1 - 0.55 * unit(p[4].x);
-+        w[UPPER] = p[8].x * apart * (1 - 0.7 * tuck) * small * (1 - 0.45 * ramp(0.65, 1.1, f[0])) - f[14] * idle_ * 0.6;   // a mouth fallen open covers most of its teeth
++        w[UPPER] = p[8].x * apart * (1 - 0.7 * tuck) * small * (1 - 0.45 * ramp(0.65, 1.1, f[0])) - f[14] * idle_ * 0.6 * free;   // a mouth fallen open covers most of its teeth
 +        // An F shows the edge of the upper teeth on the lip, or it is only an M.
 +        w[LOWER] = p[9].x * apart * (1 - tuck) * small + tuck * 0.16 + f[11] * idle_ * free;
-         w[SHRUG] = p[10].x;
++        w[SHRUG] = p[10].x * (1 - 0.75 * press);   // pressed, a chin pushed up as well would write one lip over the other
  
          // Feeling. It stays through speech: a smile gives way to a rounded
          // mouth, and only leans back for an open one.
@@ -313,7 +418,7 @@ diff -ru a/parts/face.as b/parts/face.as
 +        let lips = smile + (kept - smile) * speech, vowel = p[5].x * (1 - 0.6 * press) * (1 - Mathf.min(1, lips) * 0.9) * (1 - 0.35 * speech);
 +        w[SMILE_L] = most(lips * (1 + lop) + vowel);
 +        w[SMILE_R] = most(lips * (1 - lop) + vowel);
-+        w[FROWN] = f[8] * (1 - 0.6 * wide) * (1 - 0.75 * speech);
++        w[FROWN] = f[8] * (1 - 0.6 * wide) * (1 - 0.7 * round) * (1 - 0.75 * speech);
          w[SWAY] = Mathf.sin(t * 0.83) * 0.02 + lop * f[0] * 0.10;
          // A real smile reaches the eyes.
 -        w[CHEEK_L] = smile * (1 + lop) * 0.42;
@@ -328,23 +433,38 @@ diff -ru a/parts/face.as b/parts/face.as
  
          // Brows: the mood, what the voice leans on, and never quite still or even.
          let idle = (Mathf.sin(t * 0.47 + 1) * 0.5 + Mathf.sin(t * 1.13) * 0.5) * 0.03 + 0.03;
-@@ -171,7 +205,7 @@
+@@ -163,15 +202,16 @@
+ 
+         // Lids go with the eyes, down further than up.
+         let down = unit(-gaze / 0.45), up = unit(gaze / 0.35);
+-        if (t > this.blinkAt + 0.26) {
++        if (t > this.blinkAt + 0.36) {
+             // Now and then twice.
+-            this.blinkAt = t + (chance(t) < 0.12 && t > this.blunk + 0.6 ? <f32>0.06 : 2.4 + chance(t + 5) * 3.8);
+-            this.blunk = t;
++            let n = (this.blinks += 1) * 3.7, over = Mathf.min(this.blinkAt + 0.36, t);
++            this.blinkAt = over + (chance(n) < 0.12 && over > 5 && over > this.blunk + 0.6 ? <f32>0.06 : 2.4 + chance(n + 5) * 3.8);
++            this.blunk = over;
+         }
          let d = t - this.blinkAt;
-         if (d > 0) shut = Mathf.max(shut, d < 0.075 ? ramp(0, 0.075, d) : 1 - ramp(0.10, 0.26, d));
+-        if (d > 0) shut = Mathf.max(shut, d < 0.075 ? ramp(0, 0.075, d) : 1 - ramp(0.10, 0.26, d));
++        if (d > 0) shut = Mathf.max(shut, d < 0.090 ? ramp(0, 0.090, d) : 1 - 0.75 * ramp(0.11, 0.24, d) - 0.25 * ramp(0.17, 0.36, d));
          // At rest they sit a little low: wide open, she stares.
 -        let low: f32 = 0.12 * (1 - unit(f[7] * 1.2)) * (1 - 0.6 * up);
-+        let low: f32 = (0.10 + f[12]) * (1 - unit(f[7] * 1.2)) * (1 - 0.6 * up);
++        let low: f32 = (0.13 + f[12]) * (1 - unit(f[7] * 1.2)) * (1 - 0.6 * up);
          let left: f32 = (low + (1 - low) * shut) * (1 - 0.45 * down);
          w[DOWN] = down * 0.8;
          w[UP] = up * (1 - shut);
 diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 --- a/parts/glyphs.wgsl
 +++ b/parts/glyphs.wgsl
-@@ -5,30 +5,245 @@
+@@ -5,30 +5,311 @@
  @group(0) @binding(5) var atlas: texture_2d<f32>;
  @group(0) @binding(6) var atlasSampler: sampler;
  
 +const GAP: f32 = 0.0080;  // from line to line, as laid by fit/even.py
++const LIP_ROOM: f32 = 0.0023;   // LIPS: from the contour of her lips to the middle of the nearest letter of her skin
++const MELT: vec3<f32> = vec3<f32>(0.026, 0.026, 0.125);  // the shade a line goes into beside a lip, an eye or a brow
 +const WIDE: f32 = 2.8;   // how many of its own widths a letter fills
 +
  struct Ink {
@@ -380,17 +500,20 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +}
 +// How far apart two lines look from where she is seen, 1 as they were laid.
 +// Finer writing needs less of it, and between a large line and a small one it is the large that counts.
-+fn roomTo(own: u32, next: f32, across: vec3<f32>, w: f32) -> f32 {
++fn roomTo(p: vec3<f32>, size: f32, next: f32, across: vec3<f32>, w: f32) -> f32 {
 +    if (next < -1.5) { return 99.0; }   // LIDS: beside a line that comes and goes
 +    if (next < 0.0) { return 1.0; }
-+    let tall = max(mix(length(textureLoad(normals, texel(own), 0).xyz), length(textureLoad(normals, texel(u32(next)), 0).xyz), 0.5), 0.2);
-+    return abs(dot(turned(textureLoad(anchors, texel(u32(next)), 0).xyz - textureLoad(anchors, texel(own), 0).xyz, w), across)) / (GAP * tall);
++    let tall = max(mix(size, length(textureLoad(normals, texel(u32(next)), 0).xyz), 0.5), 0.2);
++    return abs(dot(turned(textureLoad(anchors, texel(u32(next)), 0).xyz - p, w), across)) / (GAP * tall);
 +}
-+fn roomAt(own: u32, hues: vec2<i32>, across: vec3<f32>, w: f32, even: f32) -> f32 {
++// SPEED: below it, above it, and whether there is a line on both sides.
++fn roomsAt(own: u32, hues: vec2<i32>, across: vec3<f32>, w: f32) -> vec3<f32> {
 +    let kept = textureLoad(sheet, texel(own) + hues, 0);
-+    let under_ = roomTo(own, kept.r, across, w); let over_ = roomTo(own, kept.a, across, w);
-+    return mix(min(under_, over_), 0.5 * (under_ + over_), even * step(0.0, min(kept.r, kept.a)));
++    let p = textureLoad(anchors, texel(own), 0).xyz; let tall = length(textureLoad(normals, texel(own), 0).xyz);
++    return vec3<f32>(roomTo(p, tall, kept.r, across, w), roomTo(p, tall, kept.a, across, w), step(0.0, min(kept.r, kept.a)));
 +}
++fn roomOf(r: vec3<f32>, even: f32) -> f32 { return mix(min(r.x, r.y), 0.5 * (r.x + r.y), even * r.z); }
++fn roomAt(own: u32, hues: vec2<i32>, across: vec3<f32>, w: f32, even: f32) -> f32 { return roomOf(roomsAt(own, hues, across, w), even); }
 +// How far a line would have to go here to be midway between the two beside it.
 +fn midway(own: u32, hues: vec2<i32>, across: vec3<f32>, w: f32) -> f32 {
 +    let kept = textureLoad(sheet, texel(own) + hues, 0);
@@ -416,12 +539,42 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +    let mouth = max(max(ramp(0.012, 0.030, p.y), ramp(-0.050, -0.070, p.y)), ramp(0.085, 0.105, x));
 +    return eyes * mouth * ramp(0.03, 0.07, p.z) * ramp(-0.12, -0.10, p.y);
 +}
-+// CROWN: how much of a line is seen where its neighbours are this near, in lines.
-+fn crownShows(next: f32) -> f32 { return ramp(0.38, 0.50, next); }
++// CROWN: how far off the lines right above and below are here, in lines, as she is seen. No link is kept to those: a
++// letter's own share of its line is where the next one is.
++fn nextTo(p: vec3<f32>, share: f32, other: u32, across: vec3<f32>, w: f32) -> f32 {
++    let r = textureLoad(sheet, texel(other) + vec2<i32>(0, i32(frame.within.z)), 0); let f = share * r.y;
++    return abs(dot(turned(mix(textureLoad(anchors, texel(along_(r, f)), 0).xyz, textureLoad(anchors, texel(along_(r, f + 1.0)), 0).xyz, fract(f)) - p, w), across)) / GAP;
++}
++fn crownRoom(row: vec4<f32>, at: f32, across: vec3<f32>, w: f32) -> f32 {
++    let p = mix(textureLoad(anchors, texel(along_(row, at)), 0).xyz, textureLoad(anchors, texel(along_(row, at + 1.0)), 0).xyz, fract(at)); let share = at / row.y;
++    let below = nextTo(p, share, u32(row.x) - 1u, across, w);
++    // What is under the first of them is her brow, and that keeps its own distance.
++    if (textureLoad(sheet, texel(u32(row.x) - 1u) + vec2<i32>(0, i32(frame.within.w * 2.0 - frame.within.z)), 0).r > -2.5) { return nextTo(p, share, u32(row.x + row.y), across, w); }
++    return min(below, mix(nextTo(p, share, u32(row.x + row.y), across, w), below, step(0.44, p.y)));
++}
 +fn whole_(a: f32, by: f32) -> f32 { return mix(1.0, a, by); }
 +fn along_(row: vec4<f32>, f: f32) -> u32 { return u32(row.x) + u32(min(floor(f - floor(f / row.y) * row.y), row.y - 1.0)); }
 +// NOSE: a soft round patch.
 +fn blob(p: vec2<f32>, mid: vec2<f32>, by: vec2<f32>) -> f32 { let q = (p - mid) / by; return exp(-dot(q, q)); }
++// NOSE: the light on her nose is worked out on a form of its own, a height over her face whose slopes are all wide enough
++// for several letters: a bridge that broadens as it comes down, a ball for the tip, and a wing to either side.
++fn noseHigh(p: vec2<f32>) -> f32 {
++    let down = ramp(0.215, 0.092, p.y); let wide = mix(0.0220, 0.0300, down);
++    let bridge = mix(0.018, 0.052, down) * exp(-pow(abs(p.x + 0.0020) / wide, 1.8)) * ramp(0.056, 0.076, p.y);
++    let wings = 0.0125 * (blob(p, vec2<f32>(-0.0360, 0.0840), vec2<f32>(0.0130, 0.0130)) + blob(p, vec2<f32>(0.0360, 0.0840), vec2<f32>(0.0130, 0.0130)));
++    return bridge + 0.0170 * blob(p, vec2<f32>(0.0, 0.0850), vec2<f32>(0.0165, 0.0140)) + wings;
++}
++// Her nose is lit from higher and further in front than the rest of her, as a portrait would have it: light down the
++// bridge, half light on the near side, shade on the far one, and all of it goes on turning with her.
++fn noseLit(n: vec3<f32>, toEye: vec3<f32>, tip: f32) -> f32 {
++    let lamp = normalize(vec3<f32>(-0.26, 0.55, 0.79)); let d = clamp((dot(n, lamp) - 0.12) / 0.88, 0.0, 1.0);
++    let sheen = pow(max(dot(n, normalize(lamp + toEye)), 0.0), 22.0);
++    return 0.02 + 1.05 * pow(d, 3.2) + (0.22 + 0.10 * tip) * sheen;
++}
++fn noseFaces(p: vec2<f32>) -> vec3<f32> {
++    let e = 0.0015;
++    return normalize(vec3<f32>(noseHigh(p - vec2<f32>(e, 0.0)) - noseHigh(p + vec2<f32>(e, 0.0)), noseHigh(p - vec2<f32>(0.0, e)) - noseHigh(p + vec2<f32>(0.0, e)), 2.0 * e));
++}
 +// How brightly she is lit here: one lamp, up and to her right, and very little else.
 +// Type this coarse flattens what it lies on, so her forms are lit as if they
 +// were cut a little deeper than they are.
@@ -501,10 +654,12 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +    let cut_ = carved(n, 0.55); let l = litBy(cut_, s.grain, s.eye.w, toEye, 0.0);
 +    let catching = ramp(0.06, 0.27, l);
 +    // Lashes: dark by her nose, light at the tips.
-+    if (s.eye.x > 2.05 && s.eye.x < 2.2) { let ball = select(frame.eyeL, frame.eyeR, s.eye.y > 0.5); return mix(vec3<f32>(0.10, 0.12, 0.42), vec3<f32>(0.92, 0.90, 1.20), ramp(-0.75, 0.55, (s.at.x - ball.x) * sign(ball.x) / ball.w)) * (0.55 + 0.45 * ramp(0.02, 0.3, l)) * 1.25 * mix(1.0, 0.62, ramp(0.35, 0.95, select(frame.lids.x, frame.lids.y, s.eye.y > 0.5))); }
++    if (s.eye.x > 2.05 && s.eye.x < 2.2) { let ball = select(frame.eyeL, frame.eyeR, s.eye.y > 0.5); return mix(vec3<f32>(0.10, 0.12, 0.42), vec3<f32>(0.92, 0.90, 1.20), ramp(-0.75, 0.55, (s.at.x - ball.x) * sign(ball.x) / ball.w)) * (0.55 + 0.45 * ramp(0.02, 0.3, l)) * 1.25 * mix(1.0, 1.10, ramp(0.35, 0.95, select(frame.lids.x, frame.lids.y, s.eye.y > 0.5))); }
 +    // Her brows are deep violet. A feeling is read off them first, so on her far side, where all is violet, they are the brighter.
-+    if (s.eye.x > 2.2) { let shaded = ramp(0.0, 0.05, s.at.x); return 1.30 * mix(vec3<f32>(0.250, 0.100, 0.760), vec3<f32>(0.320, 0.100, 0.900), shaded) * (1.0 + 0.1 * shaded + 1.6 * min(l, 0.6)); }
-+    return fillOn(cut_, s.grain, 0.0, ramp(0.055, 0.125, s.at.x)) * (1.0 - 0.5 * catching) + inkOf(l) * catching * 0.97;
++    if (s.eye.x > 2.2) { let shaded = ramp(0.0, 0.05, s.at.x); return 1.30 * mix(vec3<f32>(0.250, 0.100, 0.760), vec3<f32>(0.320, 0.100, 0.900), shaded) * (1.0 + 0.1 * shaded + 1.6 * min(l, 0.6)) * mix(1.7, 1.0, ramp(0.0016, 0.0036, length(s.a1))); }
++    // EYES3: so fine, it would be darker shut than the skin round it.
++    let full = mix(1.10, 1.55, ramp(0.35, 0.95, select(frame.lids.x, frame.lids.y, s.eye.y > 0.5)) * step(s.eye.x, 2.05));
++    return (max(fillOn(cut_, s.grain, 0.0, ramp(0.055, 0.125, s.at.x)), vec3<f32>(0.034, 0.034, 0.130)) * (1.0 - 0.5 * catching) + inkOf(l) * catching * 0.97) * full;
 +}
 +// LIPS: soft and full. The lamp is above her, so the upper one leans into shade and the lower one
 +// carries the light; where they meet, and into the corners, it is dark.
@@ -519,6 +674,16 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +    var k = mix(vec3<f32>(0.110, 0.016, 0.090), vec3<f32>(0.560, 0.095, 0.360), ramp(0.02, 0.40, l));
 +    k = mix(k, vec3<f32>(0.900, 0.300, 0.640), ramp(0.36, 0.80, l));
 +    return mix(k, vec3<f32>(1.15, 0.80, 1.02), ramp(0.80, 1.35, l));
++}
++// EARS: a lit rim, half light on the fold inside it, a soft lobe, and dark in the hollow.
++fn earLight(s: Splat, w: f32) -> vec3<f32> {
++    let side = sign(s.at.x); let lane = s.eye.y; let u = s.eye.w; let lamp = normalize(vec3<f32>(-0.56, 0.60, 0.57));
++    let out = normalize(cross(vec3<f32>(side, 0.0, 0.0), s.a1) + vec3<f32>(0.0, 1e-6, 0.0));       // away from the middle of the ear
++    let form = normalize(vec3<f32>(side * 0.55, 0.0, 0.45) + out * select(select(-0.35, 0.55, abs(lane - 2.0) < 0.5), 0.75, lane < 0.5));
++    let d = clamp((dot(turned(form, w), lamp) + 0.35) / 1.35, 0.0, 1.0); let lobe = blob(vec2<f32>(u, lane), vec2<f32>(0.90, 1.2), vec2<f32>(0.10, 1.4));
++    let high = array<f32, 6>(1.15, 0.60, 0.85, 0.60, 0.50, 0.40)[i32(lane + 0.5)];
++    let l = (0.10 + 0.72 * d * d) * high + 0.16 * lobe * (0.3 + d);
++    return inkOf(l) * ramp(0.0, 0.16, l) + mix(vec3<f32>(0.040, 0.050, 0.200), vec3<f32>(0.110, 0.070, 0.330), step(0.0, side)) * (0.60 + high) * (0.8 + 0.4 * s.grain);
 +}
 +// A word of her skin is never written across an open eye.
 +fn offEye(p: vec3<f32>, size: f32, look: f32) -> f32 {
@@ -565,26 +730,50 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +    return lid * pow(a / 25.0, mix(1.7, 1.0, ramp(0.10, 0.34, max(length(ex), length(ey)))));
 +}
 +// ---- end of EYES ----
++// ---- SPEED ----
++// All that is worked out about a letter is worked out once a frame, a texel to a
++// letter, and written down in two texels (fsWrite). Drawing it is then only
++// reading those, four times over (vsGlyph), and one that is not seen stops early.
++struct Written { @location(0) one: vec4<f32>, @location(1) two: vec4<f32> }
++// 31 bits in a number that is neither endless nor vanishing, whatever they are: bit 30 is always the other of bit 29.
++fn sealed(b: u32) -> f32 { return bitcast<f32>((b & 0x3fffffffu) | ((~b & 0x20000000u) << 1u) | ((b & 0x40000000u) << 1u)); }
++fn opened(f: f32) -> u32 { let b = bitcast<u32>(f); return (b & 0x3fffffffu) | ((b >> 1u) & 0x40000000u); }
++// Two small numbers, each good to a two thousandth of itself.
++fn pair(a: f32, b: f32) -> f32 { let h = pack2x16float(vec2<f32>(a, b)); return sealed(((h >> 1u) & 0x7fffu) | ((h >> 2u) & 0x3fff8000u)); }
++fn unpair(f: f32) -> vec2<f32> { let b = opened(f); return unpack2x16float(((b & 0x7fffu) << 1u) | ((b & 0x3fff8000u) << 2u) | 0x00010001u); }
++// Its colour as light, how much it covers (0 to 1), one number more (0 to 1) and a yes or no.
++fn hueIn(c: vec3<f32>, cover: f32, more: f32, flag: u32) -> vec2<f32> {
++    let e = clamp(ceil(log2(max(max(c.r, max(c.g, c.b)), 1e-6)) + 0.001), -15.0, 15.0); let k = 1023.0 / exp2(e);
++    let q = vec3<u32>(clamp(c * k + 0.5, vec3<f32>(0.0), vec3<f32>(1023.0)));
++    return vec2<f32>(sealed(q.r | (q.g << 10u) | (q.b << 20u) | (flag << 30u)), sealed(u32(e + 16.0) | (u32(clamp(cover, 0.0, 1.0) * 4095.0 + 0.5) << 5u) | (u32(clamp(more, 0.0, 1.0) * 16383.0 + 0.5) << 17u)));
++}
++const MOST: f32 = 0.0625;   // the furthest a letter is judged nearer than it is
++fn unseen() -> Written { return Written(vec4<f32>(0.0), vec4<f32>(0.0)); }
  @vertex
- fn vsGlyph(
-     @builtin(vertex_index) vertex: u32,
+-fn vsGlyph(
+-    @builtin(vertex_index) vertex: u32,
 -    @builtin(instance_index) instance: u32,
 -    @location(0) row: vec4<f32>,
 -    @location(1) glyph: vec4<f32>,
-+    @location(0) which: vec2<f32>,
- ) -> Ink {
-     var out: Ink;
-+    // Drawn furthest first; which letter comes next is worked out every frame.
-+    let instance = u32(which.x);
+-) -> Ink {
+-    var out: Ink;
++fn vsWrite(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4<f32> { return fullscreen(vertex).clip; }
++@fragment
++fn fsWrite(@builtin(position) cell_: vec4<f32>) -> Written {
++    let instance = u32(cell_.y) * u32(frame.counts.z) + u32(cell_.x);
++    if (instance >= u32(frame.counts.x)) { return unseen(); }
 +    let row = textureLoad(sheet, texel(instance) + vec2<i32>(0, i32(frame.within.z)), 0);
 +    let glyph = textureLoad(sheet, texel(instance) + vec2<i32>(0, i32(frame.within.w)), 0);
 +    let isSplat = glyph.w < -1.5;
++    if (glyph.z < 0.0) { return unseen(); }   // SPEED: the space between two words
 +    var inEye = false;   // EYES
 +    var splat: Splat;
 +    if (isSplat) { splat = splatOf(i32(row.x)); inEye = splat.kind > 5.5; }
      let state = textureLoad(positions, texel(instance), 0);
      let moving = textureLoad(velocities, texel(instance), 0);
-     let seat = seatOf(row, glyph);
+-    let seat = seatOf(row, glyph);
++    var seat: Seat;
++    if (isSplat) { seat.local = splat.at; seat.normal = splat.normal; seat.along = splat.a1; seat.tone = 1.0; seat.relief = 1.0; seat.open = 1.0; seat.key = 1.0; } else { seat = seatOf(row, glyph); }
      let t = frame.camera.w;
      let grain = hash(instance);
 -    let isEye = instance >= u32(frame.counts.y);
@@ -592,7 +781,7 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
      let home = placed(posed(seat.local));
      let on = ramp(0.35, 1.0, state.w);
      let world = mix(state.xyz, home, on);
-@@ -46,69 +261,271 @@
+@@ -46,82 +327,327 @@
      let w = neck(seat.local.y);
      let n = bentNormal(stood(seat.local), turned(seat.normal, w));
      let facing = dot(n, toEye);
@@ -607,6 +796,16 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 -    let bite = seat.tone < -0.02;
 -    let tongue = seat.tone > -0.6;
 -    let presence = select(clamp(seat.tone, 0.0, 1.0), 1.0, bite);
++    // SPEED: most of her is out of sight at any time: turned away, not there, or out of the picture.
++    let still = look >= 1.0;
++    // Round an eye the socket turns away from us and is seen all the same (EYES3 below).
++    let socket = step(distance(seat.local, select(frame.eyeL, frame.eyeR, seat.local.x > 0.0).xyz), 0.085);
++    if (still && !isEye) {
++        if (select(facing <= -0.7 * socket || seat.tone <= 0.0, facing <= -0.05 || splat.opacity <= 0.0, isSplat)) { return unseen(); }
++        let at_ = frame.viewProj * vec4<f32>(home, 1.0); let m_ = frame.viewProj; let far_ = 0.08 * placeScale();
++        if (abs(at_.x) > at_.w + far_ * length(vec3<f32>(m_[0].x, m_[1].x, m_[2].x)) || abs(at_.y) > at_.w + far_ * length(vec3<f32>(m_[0].y, m_[1].y, m_[2].y))) { return unseen(); }
++    }
++    var word: Middle;
 +    let accent = 0.0;   // LIPS: they have writing of their own, and what is left is skin
 +    let bite = inEye && splat.eye.x > 4.5;   // TEETH: and her tongue
      let mouth = vec3<f32>(0.0, -0.025, 0.29);
@@ -651,15 +850,18 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 -        // Unseen while the lips in front of them dissolve, then weather like the rest.
 -        skinCover = ramp(0.05, 0.35, facing) * plain;
 -    }
+-    if (isEye) {
+-        skinCover = presence * 0.55 * hash(instance + 41u);
+-        skin = frame.tint.rgb * 0.55 + vec3<f32>(0.16, 0.2, 0.26);
++    let isEar = inEye && abs(splat.eye.x - 2.8) < 0.04;   // EARS
 +    var skin = vec3<f32>(0.0);
 +    var skinCover = 0.0;
 +    var catching = 0.0;
 +    var draw = 1.0; var tall_ = 1.0;   // CROWN: and how tall for its width
 +    var shift = vec3<f32>(0.0);
 +    var lipFront = 0.0; var onLid_ = 0.0;   // LIDS
-     if (isEye) {
--        skinCover = presence * 0.55 * hash(instance + 41u);
--        skin = frame.tint.rgb * 0.55 + vec3<f32>(0.16, 0.2, 0.26);
++    if (look <= 0.0) {   // SPEED: nothing of it is skin
++    } else if (isEye) {
 +        skinCover = clamp(seat.tone, 0.0, 1.0) * 0.60 * hash(instance + 41u);
 +        skin = vec3<f32>(0.030, 0.055, 0.150);
 +    } else if (isSplat) {
@@ -671,7 +873,7 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +        skin = splat.colour * clamp((now_ * now_ + 0.25) / (was_ * was_ + 0.25), 0.6, 1.5);
 +        if (abs(splat.kind - 4.0) < 0.5) { skin = splat.colour; }
 +        skinCover = splat.opacity * ramp(0.02, 0.18, facing) * plain;
-+        if (inEye) { skin = eyeLight(splat, seat.local, 0.51068 * distance(frame.camera.xyz, world) / frame.view.y / placeScale()); skinCover = splat.opacity * plain * ramp(-0.05, 0.12, facing); if (abs(splat.eye.x - 2.2) < 0.3) { skin = lidLight(splat, n, toEye); } if (abs(splat.eye.x - 2.4) < 0.04) { skin = lipLight(splat, n, toEye); } }   // EYES
++        if (inEye) { skin = eyeLight(splat, seat.local, 0.51068 * distance(frame.camera.xyz, world) / frame.view.y / placeScale()); skinCover = splat.opacity * plain * ramp(-0.05, 0.12, facing); if (abs(splat.eye.x - 2.2) < 0.25) { skin = lidLight(splat, n, toEye); } if (abs(splat.eye.x - 2.4) < 0.04) { skin = lipLight(splat, n, toEye); } if (isEar) { skin = earLight(splat, w); skinCover = splat.opacity * plain * ramp(0.05, 0.30, facing); } }   // EYES
 +        // TEETH: gone before the lip in front of them is, then weather like the rest.
 +        if (bite) { skinCover *= ramp(0.6, 1.0, features(stood(seat.local - vec3<f32>(0.0, 0.05, 0.0)))); }
 +    } else {
@@ -682,52 +884,55 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +        var own = mix(textureLoad(sheet, texel(seat.from_) + hues, 0), textureLoad(sheet, texel(seat.to_) + hues, 0), seat.part);
 +        // How far off its neighbours are, in lines, is kept with how much hair there is.
 +        let apart = pow(2.0, floor(own.b + 0.02)); own.b = max(own.b - floor(own.b + 0.02), 0.0) / 0.9;
-+        let dark = max(own.g, 0.0);
-+        let word = midOf(row, glyph);
++        // CROWN: the light goes on over her head as over her brow. Darkened all at once where hair would begin, she wore a cap.
++        own.b *= mix(1.0, 0.22, ramp(0.20, 0.24, seat.local.y) * plain);
++        let dark = max(own.g, 0.0); let held_ = own.r < -2.5;   // CROWN: a line from her brow up
++        word = midOf(row, glyph);
 +        // Everything that takes a word away is asked at its middle and both its ends.
 +        let reach = round(fract(glyph.y) * 100.0) * 0.5;
 +        let from__ = along_(row, word.at - reach); let to__ = along_(row, word.at + reach + 1.0);
 +        let middle = textureLoad(anchors, texel(word.seat), 0).xyz;
++        let nw = turned(word.normal, w);
++        let turnedTo = dot(bentNormal(stood(middle), nw), toEye);
++        if (still && turnedTo <= 0.02 - 0.7 * socket) { return unseen(); }   // SPEED
 +        // Nothing hangs over an open eye.
 +        let kin = hash(word.which * 13u + u32(row.x) + 5u);
-+        let nw = turned(word.normal, w);
 +        // Down the middle of her face, where the forms are small, every letter has its own light.
 +        let centre = ramp(0.115, 0.060, abs(seat.local.x)) * ramp(-0.10, -0.06, seat.local.y) * ramp(0.24, 0.19, seat.local.y) * step(0.15, seat.local.z) * plain;
-+        let cut_ = carved(n, 0.55 * plain);
-+        // The far side of her nose stands in its own shadow, and throws a little on the cheek.
-+        // The lamp is not hers: as she turns to it that side comes out of the shadow.
++        let at = seat.local; let side_ = abs(at.x); let front_ = step(0.10, at.z) * plain;
 +        let lamp_ = normalize(vec3<f32>(-0.56, 0.60, 0.57));
-+        let away_ = ramp(0.26, -0.04, dot(turned(vec3<f32>(0.80, 0.10, 0.59), w), lamp_));
-+        let thrown = away_ * ramp(0.004, 0.018, seat.local.x) * ramp(0.058, 0.036, seat.local.x) * ramp(0.060, 0.078, seat.local.y) * ramp(0.185, 0.160, seat.local.y) * step(0.15, seat.local.z) * plain;
-+        let mine = litBy(cut_, seat.open, seat.key, toEye, own.b);
++        // NOSE: and on her nose it is the light of `noseHigh`, which goes over into that of her cheek and her brow.
++        let onNose = ramp(0.062, 0.036, side_) * ramp(0.048, 0.064, at.y) * ramp(0.215, 0.175, at.y) * step(0.15, at.z) * plain;
++        let noseN = turned(noseFaces(at.xy), w);
++        let cut_ = normalize(mix(carved(n, 0.55 * plain), noseN, onNose));
++        let mine = mix(litBy(cut_, seat.open, seat.key, toEye, own.b), noseLit(noseN, toEye, blob(at.xy, vec2<f32>(-0.0025, 0.0870), vec2<f32>(0.0180, 0.0100))), onNose);
 +        let ours = litBy(carved(nw, 0.55 * plain), word.open, word.key, toEye, own.b);
 +        // The word as one, but not so much that a nose or a lip loses its edge.
-+        var l = mix(mine, min(ours, mine * 1.6 + 0.02), 0.55 * (1.0 - 0.75 * centre));
-+        l *= 1.0 - 0.8 * thrown;
-+        // Portrait light, hollows below the cheekbones, and on the far cheek the one patch the lamp still reaches.
-+        let at = seat.local;
-+        let front_ = step(0.10, at.z) * plain;
-+        let side_ = abs(at.x);
-+        // NOSE: writing this coarse carries only its big forms: a bridge, a round tip and two wings that are lit, two
-+        // nostrils that are not, and the shadow it stands in. All of them are soft, and wide enough for a word to dim in.
-+        let crease = blob(vec2<f32>(side_, at.y), vec2<f32>(0.0320 + 0.30 * max(0.115 - at.y, 0.0), 0.132), vec2<f32>(select(0.0210, 0.0130, side_ < 0.0320 + 0.30 * max(0.115 - at.y, 0.0)), 0.048)) * front_;
-+        let wing = blob(vec2<f32>(side_, at.y), vec2<f32>(0.0345, 0.0830), vec2<f32>(0.0080, 0.0095)) * front_;
-+        let fold = blob(vec2<f32>(side_, at.y), vec2<f32>(0.0510, 0.0800), vec2<f32>(0.0095, 0.0180)) * front_;
-+        let nostril = blob(vec2<f32>(side_, at.y), vec2<f32>(0.0175, 0.0715), vec2<f32>(0.0095, 0.0075)) * front_;
-+        let tip = blob(at.xy, vec2<f32>(-0.002, 0.0880), vec2<f32>(0.0150, 0.0110)) * front_;
-+        let ridge = blob(at.xy, vec2<f32>(-0.004, 0.145), vec2<f32>(0.0085, 0.050)) * front_;
-+        // How much of the lamp each still has as she turns.
-+        let wing_ = max(dot(turned(vec3<f32>(sign(at.x) * 0.60, 0.15, 0.78), w), lamp_), 0.0);
-+        let tip_ = ramp(0.10, 0.70, dot(turned(vec3<f32>(0.0, 0.28, 0.96), w), lamp_));
-+        let hollow = exp(-dot((vec2<f32>(abs(at.x), at.y) - vec2<f32>(0.140, 0.010)) / vec2<f32>(0.050, 0.055), (vec2<f32>(abs(at.x), at.y) - vec2<f32>(0.140, 0.010)) / vec2<f32>(0.050, 0.055))) * front_;
-+        let bone = (at.xy - vec2<f32>(0.098, 0.112)) / vec2<f32>(0.040, 0.030);
-+        // Its shadow under it, soft, and drawn a little to the far side; and the groove down her upper lip.
-+        let below = blob(at.xy, vec2<f32>(0.004, 0.0610), vec2<f32>(0.034, 0.0110)) * front_;
++        var l = mix(mine, min(ours, mine * 1.6 + 0.02), 0.55 * (1.0 - 0.75 * centre) * (1.0 - onNose));
++        // What writing this coarse cannot carry by its form alone: the soft valley between nose and cheek, deepest round
++        // the wing; two nostrils; the shadow under the tip, drawn a little to the far side; and the groove of her upper lip.
++        let q_ = vec2<f32>(side_, at.y);
++        let valley = blob(q_, vec2<f32>(0.0430, 0.128), vec2<f32>(0.0110, 0.045)) * front_;
++        let fold = blob(q_, vec2<f32>(0.0520, 0.0800), vec2<f32>(0.0085, 0.0165)) * front_;
++        let nostril = min(1.35 * blob(q_, vec2<f32>(0.0200, 0.0755), vec2<f32>(0.0100, 0.0078)), 1.0) * front_;
++        let below = blob(at.xy, vec2<f32>(0.003, 0.0590), vec2<f32>(0.034, 0.0085)) * front_;
 +        let groove = blob(at.xy, vec2<f32>(0.001, 0.0420), vec2<f32>(0.0075, 0.0130)) * front_;
 +        let lip_ = blob(at.xy, vec2<f32>(-0.012, 0.0400), vec2<f32>(0.050, 0.0180)) * front_;   // her upper lip is quieter than her nose
-+        l *= (1.0 - 0.85 * below) * (1.0 - 0.68 * lip_) * (1.0 - 0.45 * groove) * (1.0 - 0.94 * crease) * (1.0 - 0.88 * fold) * (1.0 - 0.55 * hollow);
-+        l += 0.40 * exp(-dot(bone, bone)) * front_ + 0.30 * tip_ * ridge + 0.85 * tip_ * tip + 0.80 * wing_ * wing_ * wing + 0.16 * blob(at.xy, vec2<f32>(0.0, 0.0700), vec2<f32>(0.0060, 0.0080)) * front_;
-+        l *= 1.0 - 0.90 * nostril;
++        let hollow = blob(q_, vec2<f32>(0.140, 0.010), vec2<f32>(0.050, 0.055)) * front_;
++        // Portrait light, hollows below the cheekbones, and on the far cheek the one patch the lamp still reaches.
++        l *= (1.0 - 0.90 * below) * (1.0 - 0.75 * lip_) * (1.0 - 0.45 * groove) * (1.0 - 0.60 * valley) * (1.0 - 0.88 * fold) * (1.0 - 0.55 * hollow);
++        l += 0.40 * blob(at.xy, vec2<f32>(0.098, 0.112), vec2<f32>(0.040, 0.030)) * front_;
++        // The far side of her nose stands in its own shade, and throws a little of it on the cheek. The lamp is not hers: as she
++        // turns to it, that side comes out into the light.
++        let dusk = ramp(0.30, 0.0, dot(turned(vec3<f32>(0.80, 0.10, 0.59), w), lamp_)) * ramp(0.004, 0.018, at.x) * ramp(0.062, 0.034, at.x) * ramp(0.074, 0.098, at.y) * ramp(0.205, 0.165, at.y) * front_;
++        // Either side is in half light at best, and what is between the two is one firm ridge.
++        let flank = blob(q_, vec2<f32>(0.0310, 0.1400), vec2<f32>(0.0130, 0.0420)) * front_;
++        l = l * (1.0 - 0.80 * dusk) * (1.0 - 0.62 * flank) + 0.36 * blob(at.xy, vec2<f32>(-0.0010, 0.1450), vec2<f32>(0.0120, 0.0480)) * ramp(0.10, 0.70, dot(turned(vec3<f32>(0.0, 0.28, 0.96), w), lamp_)) * front_;
++        // The lamp finds the top of each wing, the near one more.
++        l += 0.42 * blob(q_, vec2<f32>(0.0375, 0.0840), vec2<f32>(0.0072, 0.0090)) * ramp(-0.15, 0.75, dot(turned(vec3<f32>(sign(at.x) * 0.55, 0.30, 0.78), w), normalize(vec3<f32>(-0.40, 0.55, 0.73)))) * front_;
++        // And the ball of the tip, all of it that is turned to us, with a little on what stands between the nostrils.
++        l += (0.62 * blob(at.xy, vec2<f32>(-0.0015, 0.0895), vec2<f32>(0.0190, 0.0095)) + 0.20 * blob(at.xy, vec2<f32>(0.0, 0.0745), vec2<f32>(0.0085, 0.0070))) * ramp(-0.05, 0.75, dot(turned(vec3<f32>(0.0, 0.25, 0.97), w), normalize(vec3<f32>(-0.30, 0.55, 0.78)))) * front_;
++        l *= 1.0 - 0.96 * nostril;
 +        // Her voice goes out through the text from her lips, a ring at a time.
 +        // What shows is each swell of it setting out, not how loud it stays.
 +        let gone_ = max(away - 0.04, 0.0) * 1.7;
@@ -738,13 +943,21 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +        // have not, and that is the shadow's edge.
 +        let wake = 0.06 + 0.14 * kin;
 +        catching = ramp(wake * 0.45, wake + 0.14, l);
-+        let fill = fillOn(cut_, seat.open, own.b, ramp(0.055, 0.125, seat.local.x) * plain + 1.0 - plain) * (0.85 + 0.30 * kin) * (1.0 - 0.30 * thrown) * (1.0 + 3.6 * wing * step(0.0, at.x)) * (1.0 - 0.35 * hollow) * (1.0 - 0.50 * fold) * (1.0 - 0.45 * crease) * (1.0 - 0.60 * below) * (1.0 - 0.30 * groove) * (1.0 - 0.85 * nostril);
-+        skin = (fill + (vec3<f32>(0.090, 0.085, 0.340) * blob(at.xy, vec2<f32>(0.001, 0.0700), vec2<f32>(0.0070, 0.0075)) + vec3<f32>(0.080, 0.065, 0.260) * blob(at.xy, vec2<f32>(0.0350, 0.0800), vec2<f32>(0.0060, 0.0100))) * front_) * (1.0 - 0.5 * catching) + inkOf(l) * catching * (0.82 + 0.3 * kin);
++        // NOSE: what comes back up from her lips and her cheeks shows its under side, and a thin light rims the far wing.
++        let bounce = (vec3<f32>(0.030, 0.024, 0.100) * blob(at.xy, vec2<f32>(0.0240, 0.1200), vec2<f32>(0.0150, 0.0450)) + vec3<f32>(0.200, 0.170, 0.620) * blob(at.xy, vec2<f32>(0.0, 0.0710), vec2<f32>(0.040, 0.0075)) + vec3<f32>(0.150, 0.110, 0.440) * blob(at.xy, vec2<f32>(0.0405, 0.0840), vec2<f32>(0.0075, 0.0120))) * front_;
++        let fill = fillOn(cut_, mix(seat.open, 0.9, onNose), own.b, ramp(0.055, 0.125, seat.local.x) * plain + 1.0 - plain) * (0.85 + 0.30 * kin) * (1.0 - 0.35 * hollow) * (1.0 - 0.65 * fold) * (1.0 - 0.30 * valley) * (1.0 - 0.45 * below) * (1.0 - 0.30 * groove);
++        skin = (fill + bounce) * (1.0 - 0.55 * dusk) * (1.0 - 0.5 * catching) * (1.0 - 0.94 * nostril) + inkOf(l) * catching * (0.82 + 0.3 * kin) * (1.0 - 0.14 * ramp(0.55, 1.0, l) * ramp(0.20, 0.25, at.y) * front_);   // so bright a brow would run its words together
++        // JAW: what is under it and faces the ground is in shade, all of it alike.
++        let under_ = ramp(-0.50, -0.78, n.y) * ramp(-0.215, -0.170, at.y) * ramp(-0.08, -0.11, at.y) * plain;
++        skin = mix(skin, vec3<f32>(0.030, 0.030, 0.135), 0.8 * under_);
 +        // The far edge of her, picked out from behind.
 +        // It belongs to her outline alone, never to the side of her nose.
 +        let back = ramp(0.60, 0.16, facing) * ramp(-0.6, 0.0, n.y + 0.35) * mix(0.4, 1.0, seat.open) * ramp(0.21, 0.13, seat.local.z) * ramp(-0.36, -0.20, seat.local.y);
 +        skin += mix(vec3<f32>(0.300, 0.300, 0.620), vec3<f32>(0.110, 0.270, 0.800), ramp(-0.3, 0.3, n.x)) * back * back * (0.75 + 0.5 * kin);
 +        skin += vec3<f32>(0.10, 0.14, 0.40) * voice * 0.8;
++        // JAW: a thin light comes back up along the edge of her jaw and under her chin, and draws the line of it against the neck.
++        let edge_ = ramp(0.62, 0.30, facing) * ramp(0.10, -0.20, n.y) * ramp(-0.02, -0.08, at.y) * ramp(-0.160, -0.140, at.y) * ramp(0.03, 0.09, at.z) * (1.0 - under_) * plain;
++        skin += mix(vec3<f32>(0.070, 0.090, 0.330), vec3<f32>(0.080, 0.045, 0.215), ramp(-0.05, 0.08, at.x)) * edge_ * (0.75 + 0.5 * kin);
 +        // Lips take the light warmer, brows and lashes keep it.
 +        skin = mix(skin, skin * vec3<f32>(1.20, 0.60, 0.86) + vec3<f32>(0.250, 0.052, 0.190) * (0.45 + 0.55 * seat.open) * (1.0 + 0.9 * ramp(0.0, 0.008, seat.local.y)), accent);
 +        // LIFE: a little light in the hollow between brow, nose and lid. Left black, it is a frown nobody meant.
@@ -752,17 +965,6 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +        skin += vec3<f32>(0.090, 0.080, 0.290) * exp(-dot(hollow_, hollow_)) * front_;
 +        // Her nostrils are only dark.
 +        skin *= 1.0 - 0.95 * dark * plain;
-+        // EARS: a lit rim round a dark hollow, a soft lobe, and a shadow where the ear leaves her cheek.
-+        let earAt = vec2<f32>(at.z + 0.062, at.y - 0.095) / vec2<f32>(0.044, 0.082);
-+        let ear_ = step(0.165, side_) * ramp(1.45, 1.10, length(earAt)) * plain;
-+        if (ear_ > 0.0) {
-+            let round_ = length(earAt);
-+            let rim = exp(-pow(abs(round_ - 0.90) / 0.15, 2.0)) * ramp(0.55, 0.05, earAt.x + 0.5 * min(earAt.y, 0.0)) * ramp(-1.25, -0.80, earAt.y);
-+            let shell = exp(-pow((length((earAt - vec2<f32>(0.15, 0.08)) / vec2<f32>(0.72, 0.62))), 4.0));
-+            let parts_ = exp(-pow(abs(earAt.x - 1.05) / 0.22, 2.0)) * ramp(-1.0, -0.6, earAt.y);
-+            let side2 = 0.35 + 0.65 * max(dot(n, lamp_), 0.0);
-+            skin = mix(skin, skin * (1.0 - 0.80 * shell) * (1.0 - 0.75 * parts_) + mix(vec3<f32>(0.150, 0.110, 0.480), vec3<f32>(0.420, 0.380, 0.850), ramp(-0.1, 0.4, dot(n, lamp_))) * (rim + 0.5 * exp(-dot((earAt - vec2<f32>(0.25, -0.82)) / vec2<f32>(0.55, 0.22), (earAt - vec2<f32>(0.25, -0.82)) / vec2<f32>(0.55, 0.22)))) * side2, ear_);
-+        }
 +        // Lines folded together, as over an open eye, give way to each other:
 +        // each is there only while there is room for it between its neighbours.
 +        // Closing up, letters first draw in a little; then the word goes, whole.
@@ -796,42 +998,72 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +        // Round an eye and along a brow there is other writing, and a word of hers is written clear of it or not at all.
 +        var edge = 1.0;
 +        if (middle.z > 0.02 && abs(middle.y - 0.200) < 0.085 && plain > 0.0) {
-+            let sight2 = unturned(normalize(frame.camera.xyz - placed(posed(middle))));   // one for the word, so that it goes whole
-+            for (var i = -2; i < 3; i++) {
-+                let q = textureLoad(anchors, texel(along_(row, word.at + 0.5 + reach * f32(i) * 0.5)), 0).xyz;
-+                let arc = browAt(q.x); let off_ = abs(dot(turned(q - arc.xyz, w), across));
++            let sight2 = unturned(normalize(frame.camera.xyz - placed(posed(middle))));
++            // EYES3: asked of each letter, so that a line goes right up to an eye or a brow, and all of them end on one clean curve.
++            // Those that ride with a lid have it in their tone (`ride` in stage.as).
++            if (!lidLine && !held_) {
++                let q = seat.local; let arc = browAt(q.x); let off_ = abs(dot(turned(q - arc.xyz, w), across));
 +                let near_ = arc.w + 0.0014 + 0.0019 * word.size;
-+                if (lidLine) { edge = min(edge, clamp(textureLoad(anchors, texel(along_(row, word.at + 0.5 + reach * f32(i) * 0.5)), 0).w, 0.0, 1.0)); continue; }
-+                edge = min(edge, min(min(outsideLeaf(q, vec2<f32>(0.0)), outsideLeaf(q, sight2.xy / max(sight2.z, 0.3))), 1.0 - step(0.0001, arc.w) * ramp(near_ + 0.0002, near_ - 0.0002, off_)));
++                edge = min(min(outsideLeaf(q, vec2<f32>(0.0)), outsideLeaf(q, sight2.xy / max(sight2.z, 0.3))), 1.0 - step(0.0001, arc.w) * ramp(near_ + 0.0008, near_ - 0.0008, off_));
 +            }
 +            edge = mix(1.0, edge, plain);
 +        }
-+        // LIPS: nor does a word of her skin run on over her lips.
-+        if (middle.z > 0.14 && abs(middle.y + 0.02) < 0.13 && plain > 0.0) {
-+            let sight3 = unturned(normalize(frame.camera.xyz - placed(posed(middle)))); var off_ = 1.0;
++        // LIPS: her skin is written right up to her lips, and goes under them a letter at a time, so that the space
++        // round them is the same all the way.
++        if (seat.local.z > 0.14 && abs(seat.local.y + 0.02) < 0.13 && plain > 0.0) {
++            let sight3 = unturned(toEye);
++            edge *= mix(1.0, ramp(LIP_ROOM - 0.0004, LIP_ROOM + 0.0012, offLips(seat.local, sight3.xy / max(sight3.z, 0.3))), plain);
++        }
++        if (still && edge <= 0.0) { return unseen(); }   // SPEED
++        // SCRAPS: where a word goes under a lip, an eye or a brow, a letter or two of it left standing are not writing any
++        // more. What is left is kept from this many letters up.
++        let nearLips = seat.local.z > 0.14 && abs(seat.local.y + 0.02) < 0.10 && abs(seat.local.x) < 0.13;
++        if (plain > 0.0 && !held_ && reach > 0.4 && (lidLine || nearLips || (seat.local.z > 0.02 && abs(seat.local.y - 0.200) < 0.065))) {
++            let f_ = f32(seat.from_ - u32(row.x)) + seat.part; let sight4 = unturned(toEye); let way4 = sight4.xy / max(sight4.z, 0.3); var v_ = array<f32, 5>(0.0, 0.0, 1.0, 0.0, 0.0);
 +            for (var i = -2; i < 3; i++) {
-+                let q = textureLoad(anchors, texel(along_(row, word.at + 0.5 + reach * f32(i) * 0.5)), 0).xyz;
-+                off_ = min(off_, outsideLips(q, 0.0016, sight3.xy / max(sight3.z, 0.3)));
++                let g_ = f_ + f32(i); if (i == 0 || abs(g_ - word.at) > reach + 0.6) { continue; }
++                let q_4 = mix(textureLoad(anchors, texel(along_(row, g_)), 0), textureLoad(anchors, texel(along_(row, g_ + 1.0)), 0), fract(g_)); let q = q_4.xyz;
++                if (lidLine) { }
++                else if (nearLips) { v_[i + 2] = ramp(LIP_ROOM - 0.0004, LIP_ROOM + 0.0012, offLips(q, way4)); }
++                else {
++                    let arc = browAt(q.x); let near_ = arc.w + 0.0014 + 0.0019 * word.size;
++                    v_[i + 2] = min(outsideLeaf(q, way4), 1.0 - step(0.0001, arc.w) * ramp(near_ + 0.0008, near_ - 0.0008, abs(dot(turned(q - arc.xyz, w), across))));
++                }
++                if (!nearLips) { v_[i + 2] = min(select(v_[i + 2], 1.0, lidLine), ramp(0.35, 0.65, q_4.w)); }   // a line that rides with a lid is hidden by its tone
 +            }
-+            edge *= mix(1.0, off_, plain);
++            edge *= mix(1.0, select(1.0, ramp(0.35, 0.65, seat.tone), lidLine) * select(max(v_[1], v_[3]), max(min(v_[1], max(v_[0], v_[3])), min(v_[3], v_[4])), reach > 0.9 && !nearLips), plain);
++        }
++        // MELT: a line that goes under a lip, an eye or a brow goes into its shade first, over five letters, and is not cut off bright in mid word.
++        if (plain > 0.0 && !held_ && !lidLine && edge > 0.0 && (nearLips || (seat.local.z > 0.02 && abs(seat.local.y - 0.200) < 0.065))) {
++            let f_ = f32(seat.from_ - u32(row.x)) + seat.part; let sight5 = unturned(toEye); let way5 = sight5.xy / max(sight5.z, 0.3); var gone2 = 0.0;
++            for (var i = -5; i < 6; i++) {
++                if (i == 0) { continue; }
++                let g_ = f_ + f32(i); let q = mix(textureLoad(anchors, texel(along_(row, g_)), 0), textureLoad(anchors, texel(along_(row, g_ + 1.0)), 0), fract(g_)).xyz; var open_ = 1.0;
++                if (nearLips) { open_ = ramp(LIP_ROOM - 0.0010, LIP_ROOM + 0.0012, offLips(q, way5)); }
++                else { let arc = browAt(q.x); let near_ = arc.w + 0.0014 + 0.0019 * word.size; open_ = min(outsideLeaf(q, way5), 1.0 - step(0.0001, arc.w) * ramp(near_ + 0.0008, near_ - 0.0008, abs(dot(turned(q - arc.xyz, w), across)))); }
++                gone2 = max(gone2, (1.0 - open_) * (1.18 - 0.20 * abs(f32(i))));
++            }
++            skin = mix(skin, min(skin, MELT), sqrt(clamp(gone2, 0.0, 1.0)) * plain);   // by its own colour, for a share less of so bright a light would not be seen
 +        }
 +        // Nor is any word left on a slope too steep to read along.
 +        let level = mix(1.0, ramp(0.80, 0.77, slant), plain * select(1.0, 0.0, lidLine));
 +        // Asked a little beyond it too, so that where lines are folded in and out
 +        // nothing is left standing that is only a word or so long.
-+        let least = min(min(roomAt(word.seat, hues, across, w, even), min(roomAt(from__, hues, across, w, even), roomAt(to__, hues, across, w, even))), min(roomAt(along_(row, word.at - reach - 9.0), hues, across, w, even), roomAt(along_(row, word.at + reach + 10.0), hues, across, w, even)));
++        let midRoom = roomsAt(word.seat, hues, across, w); let fromRoom = roomsAt(from__, hues, across, w); let toRoom = roomsAt(to__, hues, across, w);
++        let least = min(min(roomOf(midRoom, even), min(roomOf(fromRoom, even), roomOf(toRoom, even))), min(roomAt(along_(row, word.at - reach - 9.0), hues, across, w, even), roomAt(along_(row, word.at + reach + 10.0), hues, across, w, even)));
 +        // Only the skin over an eye is ever folded that far. Anywhere else a line
 +        // that is squeezed is written smaller, and is never broken off.
 +        var lidded = 0.0;
 +        // And the side of her nose, seen close to, has little room between one line and the next.
 +        let besideNose = ramp(1.0, 0.7, length(vec2<f32>((abs(middle.x) - 0.045) / 0.028, (middle.y - 0.140) / 0.050))) * step(0.15, middle.z);
-+        let need = mix(mix(mix(0.52, 0.50, ramp(0.080, 0.100, middle.y) * ramp(0.175, 0.165, middle.y) * ramp(0.050, 0.070, abs(middle.x))), mix(0.40, 0.56, ramp(0.125, 0.145, middle.y)), besideNose), 0.30, accent);
++        // Down the middle of it stage.as evens the lines out (`level`), and none need go.
++        let need = mix(mix(mix(mix(0.52, 0.50, ramp(0.080, 0.100, middle.y) * ramp(0.175, 0.165, middle.y) * ramp(0.050, 0.070, abs(middle.x))), mix(0.40, 0.56, ramp(0.125, 0.145, middle.y)), besideNose), 0.30, accent), 0.25, ramp(0.075, 0.055, abs(middle.x)) * step(0.15, middle.z) * ramp(0.040, 0.060, middle.y) * ramp(0.245, 0.225, middle.y));
 +        // Where two would touch, the one between goes, by the word, and leaves room for both beside it.
 +        lidded = max(lidded, ramp(0.03, 0.06, middle.z) * step(0.0, middle.y)) * select(1.0, 0.0, lipLine);
 +        let room_ = ramp(need, need + 0.020, least);
 +        // And one left between two places where its line is folded is only a scrap.
 +        var whole = 1.0;
-+        if (lidded > 0.0 && glyph.y > 0.5) {
++        if (lidded > 0.0 && glyph.y > 0.5 && (room_ > 0.0 || !still)) {
 +            var before = 9.0; var after_ = 9.0;
 +            for (var i = 1; i < 6; i++) {
 +                let k = reach + f32(i) * 4.0;
@@ -840,12 +1072,9 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +            whole = ramp(need, need + 0.02, max(before, after_));
 +        }
 +        var room = whole_(whole, lidded * plain) * mix(1.0, room_ * room_, plain * lidded);
-+        // CROWN: over the top of her head lines close up as they turn away, a little more with every one. So there they are
-+        // written lower, not narrower, and stay; and where even that would be too fine, every second one goes, slowly, and the
-+        // rest grow into its room. Nothing there is ever decided at one place, so nothing comes and goes as she nods.
-+        let crown_ = ramp(0.215, 0.265, middle.y) * plain;
-+        let nearest = 0.5 * (roomAt(from__, hues, across, w, 1.0) + roomAt(to__, hues, across, w, 1.0)) / apart;
-+        if (crown_ > 0.0) { room = mix(room, crownShows(nearest * apart), crown_); }
++        // CROWN: over the top of her head stage.as keeps them apart (`crowned`), so none has to go; they are only written as tall as there is room for.
++        let crown_ = select(0.0, plain, held_);
++        if (crown_ > 0.0) { room = mix(room, 1.0, crown_); }
 +        var lipSize = 1.0;
 +        // LIPS: pressed, the last line of the upper lip has no room left between the two beside it. All of it is asked at
 +        // once, so that it goes as a line and not in pieces.
@@ -860,12 +1089,8 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +        }
 +        // Every second line looks two lines off, every fourth four: what is wanted here is the space to the very next.
 +        // A word is one size from end to end.
-+        draw = mix(1.0, clamp(roomAt(word.seat, hues, across, w, even) / apart / 0.88, mix(0.62, 0.84, ramp(0.075, 0.060, abs(middle.x)) * ramp(0.115, 0.135, middle.y) * ramp(0.225, 0.205, middle.y) * step(0.15, middle.z)), 1.0), plain);   // LIDS: between her eyes a small word among large ones was only noise
-+        if (crown_ > 0.0) {
-+            var has = nearest;
-+            if (apart > 1.5) { has = mix(select(2.0, mix(4.0, 2.0, crownShows(2.0 * nearest)), apart > 3.5) * nearest, nearest, crownShows(nearest)); }
-+            draw = mix(draw, clamp(has / 0.88, 0.40, 1.0), crown_);
-+        }
++        draw = mix(1.0, clamp(roomOf(midRoom, even) / apart / 0.88, mix(0.62, 0.68, ramp(0.075, 0.060, abs(middle.x)) * ramp(0.115, 0.135, middle.y) * ramp(0.225, 0.205, middle.y) * step(0.15, middle.z)), 1.0), plain);   // LIDS: between her eyes a small word among large ones was only noise
++        if (crown_ > 0.0) { draw = mix(draw, clamp(crownRoom(row, word.at, across, w) / 0.88, 0.40, 1.0), crown_); }
 +        // LIPS: and that line is one size all along.
 +        if (lipLine) { draw = mix(1.0, clamp(lipSize, 0.62, 1.0), plain); }
 +        // Lines close together are written lower rather than smaller, or the letters in them would stand far apart.
@@ -873,14 +1098,14 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +        // The chest is where the letters run out, and a line stops before it
 +        // turns so far away that its letters would be crumbs.
 +        // A word goes over her edge whole: it is asked at its middle.
-+        let turnedTo = dot(bentNormal(stood(middle), nw), toEye);
 +        let hem = ramp(-0.52, -0.30, seat.local.y);
-+        skinCover = clamp(seat.tone, 0.0, 1.0) * edge * room * level * hem * mix(1.0, ramp(0.0, 0.10, facing) * ramp(mix(0.12, -0.25, accent), mix(0.38, 0.0, accent), turnedTo), plain) * mix(ramp(0.12, 0.34, facing), 1.0, plain) * ramp(0.002, 0.012, max(skin.r, max(skin.g, skin.b)));
++        skinCover = clamp(seat.tone, 0.0, 1.0) * edge * room * level * hem * mix(1.0, offEar(seat.local), plain) * mix(1.0, ramp(0.0, 0.10, facing) * ramp(mix(0.12, -0.25, accent), mix(0.38, 0.0, accent), turnedTo), plain) * mix(ramp(0.12, 0.34, facing), 1.0, plain) * ramp(0.002, 0.012, max(skin.r, max(skin.g, skin.b)));
 +        // LIDS: beside an eye her skin turns away sharply, and there would be a hole at the corner. What is written there is kept until it is almost edge on.
-+        if (lidLine) { skin = max(skin, vec3<f32>(0.060, 0.054, 0.200)); skinCover = max(skinCover, clamp(seat.tone, 0.0, 1.0) * edge * ramp(0.0, 0.10, facing) * ramp(0.02, 0.20, turnedTo)); }
++        // EYES3: at the outer corner the socket faces away even from in front, and a word was missing there: it is asked of the lid as a whole.
++        if (lidLine) { skin = max(skin, vec3<f32>(0.060, 0.054, 0.200)); let broad = dot(normalize(n + turned(vec3<f32>(0.0, 0.0, 1.0), w)), toEye); skinCover = max(skinCover, clamp(seat.tone, 0.0, 1.0) * edge * ramp(0.10, 0.30, broad)); }
 +        // Under her jaw there is shadow: a word there is only seen when she lifts it to us.
 +        let jaw_ = ramp(-0.205, -0.165, middle.y) * ramp(-0.095, -0.115, middle.y) * ramp(-0.28, -0.42, word.normal.y) * plain;
-+        skinCover *= mix(1.0, ramp(0.30, 0.52, turnedTo), jaw_);
++        skinCover *= mix(1.0, ramp(mix(0.18, 0.42, ramp(0.045, 0.075, abs(middle.x))), mix(0.36, 0.62, ramp(0.045, 0.075, abs(middle.x))), turnedTo), jaw_);
 +        // And along the corner of it, where her skin dives away, letters would be slivers.
 +        skinCover *= mix(1.0, ramp(0.22, 0.42, length(flat_)), ramp(-0.02, -0.06, middle.y) * ramp(-0.23, -0.19, middle.y) * plain);
 +        // EARS: and so does her cheek where it turns away before an ear.
@@ -889,9 +1114,9 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +        // sight is followed out from each word to where the jaw is now: near it a word dims, whole, and behind it is gone.
 +        if (plain > 0.0 && middle.z < mix(0.075, 0.150, ramp(-0.140, -0.165, middle.y)) && middle.y < -0.075 && middle.y > -0.30) {
 +            let s_ = unturned(toEye); let out_ = (0.080 + 0.060 * ramp(0.12, 0.30, s_.y) - middle.z) / max(s_.z, 0.2);   // from above, its outline is further forward
-+            let x_ = abs(middle.x + s_.x * out_); let foot = -0.150 + 0.62 * max(x_ - 0.055, 0.0) - frame.jaw.x * max(0.094 - 0.60 * x_, 0.012);
++            let x_ = abs(middle.x + s_.x * out_); let foot = -0.150 - 0.018 * ramp(0.15, 0.35, s_.y) + 0.62 * max(x_ - 0.055, 0.0) - frame.jaw.x * max(0.094 - 0.60 * x_, 0.012);
 +            let below2 = foot - (middle.y + s_.y * out_); let by2 = plain * ramp(0.175, 0.150, x_) * ramp(0.2, 0.4, s_.z);
-+            skin *= mix(1.0, mix(0.42, 1.0, ramp(0.0, 0.045, below2)), by2);
++            skin *= mix(1.0, mix(0.55, 1.0, ramp(0.0, 0.055, below2)), by2);
 +            skinCover *= mix(1.0, ramp(0.003, 0.014, below2), by2);
 +        }
 +        // What goes round the outline of her nose fades letter by letter, and what
@@ -901,6 +1126,8 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +        let past = at + sight_ * over_;
 +        let profile = min(mix(0.262, 0.320, clamp((0.190 - past.y) / 0.090, 0.0, 1.0)), mix(0.284, 0.320, clamp((past.y - 0.058) / 0.026, 0.0, 1.0)));
 +        skinCover *= 1.0 - step(0.012, over_) * ramp(0.016, 0.004, past.z - profile) * ramp(0.215, 0.195, past.y) * ramp(0.045, 0.060, past.y) * ramp(0.016, 0.026, abs(at.x)) * front_;
++        // And what is seen close behind her nose is in its shade, so that a lit tip stands out from a lit cheek.
++        skin *= 1.0 - 0.72 * step(0.012, over_) * ramp(0.075, 0.012, past.z - profile) * ramp(0.215, 0.185, past.y) * ramp(0.045, 0.060, past.y) * ramp(0.010, 0.026, abs(at.x)) * front_;
 +        skinCover *= mix(1.0, ramp(0.06, 0.30, facing), ramp(0.050, 0.035, abs(at.x)) * ramp(0.055, 0.075, at.y) * ramp(0.20, 0.18, at.y) * front_);
 +        // The lines between lines come up out of the dark as the writing draws in.
 +        let inside_ = min(word.at - reach, row.y - 1.0 - word.at - reach);
@@ -908,26 +1135,40 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
      }
  
      // In the weather.
++    // SPEED: none of which is asked of a letter that is wholly skin.
++    var light = skin; var afloat = 0.0;
++    let spark = step(0.965, hash(instance + 991u));
++    var wave = vec3<f32>(0.0, 1.0, 0.0);
++    if (!still) {
      let flashAt = distance(world, frame.bolt.xyz + vec3<f32>(0.0, 0.5, 0.0));
      let flash = frame.bolt.w * (1.6 / (0.35 + flashAt * flashAt * 2.4));
      let depth = exp(-max(length(frame.camera.xyz - world) - 2.0, 0.0) * 0.33);
 -    let tinted = mix(vec3<f32>(0.62, 0.78, 1.0), frame.tint.rgb, frame.tint.w * (0.55 + 0.45 * grain));
+-    let spark = step(0.965, hash(instance + 991u));
 +    var tinted = mix(vec3<f32>(0.62, 0.78, 1.0), frame.tint.rgb, frame.tint.w * (0.55 + 0.45 * grain));
 +    // It takes some of the colour it had in her with it.
 +    if (isSplat) { let c0 = splat.colour + 0.004; tinted = mix(tinted, c0 / max(c0.r, max(c0.g, c0.b)), 0.72) * 0.62; }
-     let spark = step(0.965, hash(instance + 991u));
      var free = tinted * (0.26 + 0.13 * min(speed, 4.0) + spark * 1.8) * depth;
      free += vec3<f32>(0.8, 0.85, 1.0) * flash;
-@@ -119,6 +536,8 @@
-     let afloat = water * ramp(0.12, 0.0, abs(world.y - swell(world.xz, t)));
+     // On the water: lit by the moonward slope.
+-    let wave = swellNormal(world.xz, t);
++    if (water > 0.0) { wave = swellNormal(world.xz, t); afloat = water * ramp(0.12, 0.0, abs(world.y - swell(world.xz, t))); }
+     let glint = pow(max(dot(reflect(-toEye, wave), normalize(vec3<f32>(0.0, 0.32, -1.0))), 0.0), 26.0);
+     let sheen = pow(1.0 - max(dot(wave, toEye), 0.0), 4.0);
+-    let afloat = water * ramp(0.12, 0.0, abs(world.y - swell(world.xz, t)));
      let sea = tinted * (0.10 + sheen * 0.35) + vec3<f32>(0.85, 0.96, 1.0) * glint * 1.8 + tinted * min(speed, 3.0) * 0.13;
      free = mix(free, sea * (0.4 + 0.6 * depth), afloat);
 +    // Letting go, she does not go dark first.
 +    free *= mix(1.0, mix(2.4, 1.0, ramp(0.35, 0.95, bent)), on * select(1.0, 0.0, melting()));
      // The front itself burns a little as it passes.
      let burning = moving.w * (1.0 - moving.w) * 4.0;
-     let light = mix(free, skin, look) + frame.tint.rgb * burning * 0.25;
-@@ -139,39 +558,121 @@
+-    let light = mix(free, skin, look) + frame.tint.rgb * burning * 0.25;
++    light = mix(free, skin, look) + frame.tint.rgb * burning * 0.25;
++    }
+ 
+     // How it lies: in the row, on the water, or facing us along its motion.
+     let up0 = vec3<f32>(0.0, 1.0, 0.0);
+@@ -139,48 +665,185 @@
      let dir = seen / max(length(seen), 1e-4);
      let side = normalize(cross(toEye, dir + vec3<f32>(1e-5, 0.0, 0.0)));
      let size = frame.params.y;
@@ -959,6 +1200,13 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 -    if (bite) { s = size * placeScale() * 0.46; }
 -    ax = mix(ax, along * s, look);
 -    ay = mix(ay, over * s, look);
+-
+-    var corners = array<vec2<f32>, 6>(vec2(-0.5, -0.5), vec2(0.5, -0.5), vec2(0.5, 0.5), vec2(-0.5, -0.5), vec2(0.5, 0.5), vec2(-0.5, 0.5));
+-    let c = corners[vertex];
+-    let proud = mix(toEye * 0.0, n * 0.0035 + toEye * 0.002, look) * placeScale();
+-    out.clip = frame.viewProj * vec4<f32>(world + proud + ax * c.x + ay * c.y, 1.0);
+-    let id = max(glyph.z, 0.0);
+-    out.uv = (vec2<f32>(id - floor(id / 8.0) * 8.0, floor(id / 8.0)) + vec2<f32>(c.x + 0.5, 0.5 - c.y) * 0.96 + 0.02) / 8.0;
 +    // Seen from its foot or its head a letter is a scrap, and is left out.
 +    if (!isEye && !bite && !isSplat) { skinCover *= mix(1.0, ramp(0.50, 0.75, length(over - toEye * dot(over, toEye))), plain * (1.0 - rolled) * (1.0 - crown) * (1.0 - onLid_)); }
 +    var s = size * placeScale() * draw * seat.relief;
@@ -984,10 +1232,22 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +    if (inEye) {
 +        toX = turned(splat.a1, w); toY = turned(splat.a2, w);
 +        // LIPS: upright on their line, as it is seen, or on a steep one they would lean.
-+        if (abs(splat.eye.x - 2.4) < 0.04) { 
++        if (abs(splat.eye.x - 2.6) < 0.25) { 
 +            // And lower where her lip turns away from us, as the lines are nearer each other there.
 +            let up_ = cross(n, normalize(toX)); let tall = clamp(length(up_ - toEye * dot(up_, toEye)) * 1.12, 0.35, 1.0);
-+            toY = normalize(cross(normalize(n + toEye * 2.5), toX)) * length(toY) * tall; }
++            toY = normalize(cross(normalize(n + toEye * 2.5), toX)) * length(toY) * tall;
++            // EARS: never taller than there is room for as it is seen. Where that is too little every second line goes, and the
++            // others have its room; and a line that runs away from us is left out before its letters are crumbs.
++            if (isEar) {
++                let run_ = length(toX - toEye * dot(toX, toEye)) / length(toX); let by_ = turned(splat.beside, w); let across_ = normalize(cross(toEye, toX)); let room_ = abs(dot(by_, across_));
++                let keep = ramp(0.0030, 0.0038, room_); let odd = select(0.0, 1.0, abs(splat.eye.y - 1.0) < 0.5 || abs(splat.eye.y - 3.0) < 0.5);
++                if (dot(by_, by_) > 1e-9) { let first_ = splat.eye.y < 0.5; toY *= min(1.0, max(1.10 * room_ * mix(2.0, 1.0, keep), select(0.0, 0.0058, first_)) / length(toY)); skinCover *= mix(1.0, mix(select(ramp(0.0020, 0.0027, room_), 1.0, first_), keep, odd), look); }
++                skinCover *= mix(1.0, ramp(select(0.55, 0.30, splat.eye.y < 0.5), select(0.75, 0.50, splat.eye.y < 0.5), run_), look);
++                // Where the rim turns over, what runs inside it comes up against it as it is seen, and stops short of it.
++                if (splat.eye.y > 0.5) { skinCover *= mix(1.0, ramp(0.0050, 0.0057, abs(dot(turned(splat.rim, w), across_))), look); }
++                // From in front there is no more of an ear than one line on edge, which is no ear: it comes with the turn of her head.
++                skinCover *= mix(1.0, ramp(0.66, 0.82, dot(normalize(n), toEye)), look);
++            } }
 +        if (bent > 0.0 || frame.warp.y != 0.0) { toX = bentAlong(stood(seat.local), toX); toY = bentAlong(stood(seat.local), toY); }
 +        let pixel = distance(frame.camera.xyz, world) * 0.51068 / frame.view.y;
 +        roomy = 1.0 + 2.6 * pixel / max(length(toX) * placeScale(), 1e-6);
@@ -996,51 +1256,30 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +    }
 +    ax = mix(ax, toX, look);
 +    ay = mix(ay, toY, look);
- 
-     var corners = array<vec2<f32>, 6>(vec2(-0.5, -0.5), vec2(0.5, -0.5), vec2(0.5, 0.5), vec2(-0.5, -0.5), vec2(0.5, 0.5), vec2(-0.5, 0.5));
-     let c = corners[vertex];
--    let proud = mix(toEye * 0.0, n * 0.0035 + toEye * 0.002, look) * placeScale();
--    out.clip = frame.viewProj * vec4<f32>(world + proud + ax * c.x + ay * c.y, 1.0);
-+    let proud = select(n * 0.003 * (1.0 - lipFront) + toEye * select(0.007 + 0.010 * lipFront, 0.0, bite), toEye * select(select(0.009, 0.001, splat.kind > 2.5 && splat.kind < 4.5), select(select(0.026, 0.010, abs(splat.eye.x - 2.4) < 0.04), 0.001, splat.eye.x > 4.5), inEye), isSplat) * look * placeScale();
-+    let stands = world + shift * look * placeScale() + proud + ax * c.x + ay * c.y;
-+    out.clip = frame.viewProj * vec4<f32>(stands, 1.0);
++
++    let proud = select(n * 0.003 * (1.0 - lipFront) + toEye * select(0.007 + 0.010 * lipFront, 0.0, bite), toEye * select(select(0.009, 0.001, splat.kind > 2.5 && splat.kind < 4.5), select(select(0.026, 0.010, abs(splat.eye.x - 2.6) < 0.25), 0.001, splat.eye.x > 4.5), inEye), isSplat) * look * placeScale();
 +    // Near her edge the skin she is written on turns away faster than a letter
 +    // can, and would cut it in half: there it is judged a little nearer than it is.
++    var more = 0.0;
 +    if (!isEye && !bite && !isSplat) {
-+        let nearer = frame.viewProj * vec4<f32>(stands + toEye * mix(0.006, mix(0.004, 0.020, ramp(-0.16, -0.09, seat.local.y) + ramp(-0.26, -0.34, seat.local.y)), ramp(0.95, 0.35, facing)) * look * placeScale()
-+            + toEye * 0.018 * ramp(0.080, 0.055, distance(seat.local, select(frame.eyeL, frame.eyeR, seat.local.x > 0.0).xyz + vec3<f32>(0.006 * sign(seat.local.x), 0.010, 0.030))) * look * placeScale(), 1.0);   // LIDS: a lid folds, and the fold hid letters
-+        out.clip.z = nearer.z / nearer.w * out.clip.w;
++        more = mix(0.006, mix(0.004, 0.020, ramp(-0.16, -0.09, seat.local.y) + ramp(-0.26, -0.34, seat.local.y)), ramp(0.95, 0.35, facing))
++            + 0.018 * ramp(0.080, 0.055, distance(seat.local, select(frame.eyeL, frame.eyeR, seat.local.x > 0.0).xyz + vec3<f32>(0.006 * sign(seat.local.x), 0.010, 0.030)));   // LIDS: a lid folds, and the fold hid letters
++        more *= look / MOST;
 +    }
-     let id = max(glyph.z, 0.0);
-     out.uv = (vec2<f32>(id - floor(id / 8.0) * 8.0, floor(id / 8.0)) + vec2<f32>(c.x + 0.5, 0.5 - c.y) * 0.96 + 0.02) / 8.0;
-+    out.soft = -1.0;
-+    if (isSplat) {
-+        let cell = splat.letter + 32.0;
-+        let wide = mix(WIDE, 5.2, look);
-+        out.spread = c * wide;
-+        out.soft = look;
-+        out.uv = vec2<f32>(cell - floor(cell / 8.0) * 8.0, floor(cell / 8.0)) / 8.0;
-+    }
-+    // EYES
-+    if (inEye) {
-+        out.soft = 10.0 + splat.letter + select(0.0, select(100.0, 200.0, splat.eye.x > 3.5), splat.eye.w < -0.5);
-+        out.spread = c * roomy + 0.5;
-+        out.lid = vec4<f32>(seat.local + (splat.a1 * c.x + splat.a2 * c.y) * roomy, select(-1.0, splat.eye.y, look > 0.5));
-+        let sight = unturned(toEye); out.way = sight.xy / max(sight.z, 0.2);
-+        if (splat.eye.x > 1.5 && splat.eye.x < 2.5) { out.lid.w = -1.0; }
-+    }
++    if (inEye) { more = 1.0 / roomy; }
      // A space on the face is a gap; loose in the weather nobody misses it.
-     let shown = select(1.0, 0.0, glyph.z < 0.0);
+-    let shown = select(1.0, 0.0, glyph.z < 0.0);
      let thin = 1.0 / (1.0 + (stretch - 1.0) * 0.45);
      // Packed as close as teeth are they would shine through a head of loose
      // letters, so they are seen again only once they have left each other.
      let loose = select(1.0, ramp(0.10, 0.45, distance(state.xyz, home)), bite);
 -    let cover = mix((0.75 + 0.2 * grain) * thin * loose, skinCover, look) * shown;
-+    var cover = mix((0.75 + 0.2 * grain) * thin * loose, skinCover, look) * shown;
++    var cover = mix((0.75 + 0.2 * grain) * thin * loose, skinCover, look);
 +    // EYES: kept clear by the word, from its middle to either end.
-+    if (!inEye && !bite && !isEye) {
++    if (!isSplat && !isEye) {
 +        let ball = select(frame.eyeL, frame.eyeR, seat.local.x > 0.0);
-+        let m = midOf(row, glyph); let onLid = textureLoad(sheet, texel(m.seat) + vec2<i32>(0, i32(frame.within.w * 2.0 - frame.within.z)), 0).g;
++        if (look <= 0.0) { word = midOf(row, glyph); }
++        let m = word; let onLid = textureLoad(sheet, texel(m.seat) + vec2<i32>(0, i32(frame.within.w * 2.0 - frame.within.z)), 0).g;
 +        // LIDS: the lines that ride with a lid know when to go.
 +        if ((isSplat || onLid > -0.1 || onLid < -0.5) && seat.local.z > ball.z - 0.02 && distance(seat.local, ball.xyz) < ball.w * 2.6) {
 +            let r = round(fract(glyph.y) * 100.0) * 0.5;
@@ -1052,17 +1291,72 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +    }
 +    // While she is weather but still in her place the eyes themselves stay dark: they would shine
 +    // through her as two square patches. Her lids have closed over them, and those are written.
-+    let bare = select(1.0, 0.0, abs(splat.eye.x - 2.2) < 0.3 || bite);
++    let bare = select(1.0, 0.0, abs(splat.eye.x - 2.4) < 0.5 || bite);
 +    // LIDS: and shut, nothing is left of the ball at the corners.
 +    if (inEye && bare > 0.5 && !bite) { cover *= mix(1.0, ramp(0.985, 0.94, select(frame.lids.x, frame.lids.y, splat.eye.y > 0.5)), look); }
 +    if (inEye) { cover *= mix(splat.eye.z * (1.0 - 0.96 * on * bare), 1.0, look); }
++    if (cover < 0.004) { return unseen(); }
      // A stream seen under the sea floor of the frame would only be noise.
 -    out.colour = vec4<f32>(max(light, vec3<f32>(0.0)) * cover, cover * mix(0.12, 0.55, look));
-+    out.colour = vec4<f32>(max(light, vec3<f32>(0.0)) * cover, cover * mix(0.12, select(0.95 * clamp(max(light.r, max(light.g, light.b)) * 5.0, 0.0, 1.0), 1.0, out.soft > 100.0), look));   // EYES: the pupil hides all behind it
-     if (cover < 0.004) { out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
+-    if (cover < 0.004) { out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
++    let dot_ = inEye && splat.eye.w < -0.5;   // EYES: the pupil hides all behind it
++    // An eye is cut off where its lids are, and for that has to know where it lies on her, not where that is seen.
++    let lidded_ = inEye && look > 0.5 && on >= 1.0 && !(splat.eye.x > 1.5 && splat.eye.x < 2.9);
++    let hue = hueIn(max(light, vec3<f32>(0.0)) * cover, cover * mix(0.12, select(0.95 * clamp(max(light.r, max(light.g, light.b)) * 5.0, 0.0, 1.0), 1.0, dot_), look), more, select(0u, 1u, lidded_));
++    let stands = select(world + shift * look * placeScale() + proud, seat.local, lidded_);
++    return Written(vec4<f32>(stands, pair(ax.x, ax.y)), vec4<f32>(pair(ax.z, ay.x), pair(ay.y, ay.z), hue));
++}
++
++// `which` is the letter's number and its sort: which letter of the sheet it is, from 2048 up how much of its square has ink (see
++// INKED in stage.as), and for one in an eye 64 for
++// each kind of opening it looks through (1 left, 2 right, 3 her mouth, 4 none), 512 for a full stop and 1024 for a light.
++@vertex
++fn vsGlyph(@builtin(vertex_index) vertex: u32, @location(0) which: vec2<f32>) -> Ink {
++    var out: Ink;
++    // Drawn furthest first; which letter comes next is worked out every frame.
++    let cell_ = texel(u32(which.x)); let two = textureLoad(velocities, cell_, 0);
++    if (two.w == 0.0) { out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0); return out; }
++    let one = textureLoad(positions, cell_, 0);
++    let p0 = unpair(one.w); let p1 = unpair(two.x); let p2 = unpair(two.y);
++    let ax = vec3<f32>(p0, p1.x); let ay = vec3<f32>(p1.y, p2);
++    let last = opened(two.w); let rgb = opened(two.z); let more = f32(last >> 17u) / 16383.0;
++    out.colour = vec4<f32>(vec3<f32>(vec3<u32>(rgb, rgb >> 10u, rgb >> 20u) & vec3<u32>(1023u)) * exp2(f32(last & 31u) - 16.0) / 1023.0, f32((last >> 5u) & 4095u) / 4095.0);
++    var c = vec2<f32>(select(-0.5, 0.5, vertex == 1u || vertex == 2u), select(-0.5, 0.5, vertex > 1u));
++    let sort = u32(which.y); let id = f32(sort & 63u); let opening = (sort >> 6u) & 7u;
++    var at = one.xyz;
++    if (opening == 0u) {
++        // Most of its square is empty: only as much is drawn as has ink in it, and a little round that, as fsGlyph looks beside each point.
++        let m = frame.viewProj; let o = m * vec4<f32>(at, 1.0); let gx = m * vec4<f32>(ax, 0.0); let gy = m * vec4<f32>(ay, 0.0);
++        let px = (gx.xy - o.xy * gx.w / o.w) / o.w * frame.view.xy * 0.5; let py = (gy.xy - o.xy * gy.w / o.w) / o.w * frame.view.xy * 0.5;
++        let far_ = 0.80 * vec2<f32>(abs(py.x) + abs(py.y), abs(px.x) + abs(px.y)) / max(abs(px.x * py.y - px.y * py.x), 1e-6) + 0.008;
++        let ink = vec3<f32>(f32((sort >> 11u) & 15u) * 0.0625, 0.5 - f32((sort >> 15u) & 7u) * 0.125, f32((sort >> 18u) & 15u) * 0.125 - 0.5) / 0.96;
++        c = select(max(-ink.xz - far_, vec2<f32>(-0.5)), min(ink.xy + far_, vec2<f32>(0.5)), c > vec2<f32>(0.0));
++    }
++    out.soft = -1.0; out.lid = vec4<f32>(0.0, 0.0, 0.0, -1.0); out.way = vec2<f32>(0.0); out.spread = vec2<f32>(0.0);
++    // EYES
++    if (opening > 0u) {
++        let roomy = 1.0 / max(more, 1e-4);
++        out.soft = 10.0 + id + f32(sort >> 9u) * 100.0;
++        out.spread = c * roomy + 0.5;
++        if ((rgb & 0x40000000u) != 0u) {
++            let world = placed(posed(at)); let toEye = normalize(frame.camera.xyz - world);
++            out.lid = vec4<f32>(at + (unturned(ax) * c.x + unturned(ay) * c.y) / placeScale(), f32(opening) - 1.0);
++            let sight = unturned(toEye); out.way = sight.xy / max(sight.z, 0.2);
++            at = world + toEye * select(0.026, 0.001, opening == 3u) * placeScale();
++        }
++    }
++    let stands = at + ax * c.x + ay * c.y;
++    out.clip = frame.viewProj * vec4<f32>(stands, 1.0);
++    if (opening == 0u) {
++        let nearer = frame.viewProj * vec4<f32>(stands + normalize(frame.camera.xyz - at) * more * MOST * placeScale(), 1.0);
++        out.clip.z = nearer.z / nearer.w * out.clip.w;
++    }
++    out.uv = (vec2<f32>(id - floor(id / 8.0) * 8.0, floor(id / 8.0)) + vec2<f32>(c.x + 0.5, 0.5 - c.y) * 0.96 + 0.02) / 8.0;
      return out;
  }
-@@ -180,7 +681,17 @@
++// ---- end of SPEED ----
+ 
+ @fragment
  fn fsGlyph(in: Ink) -> @location(0) vec4<f32> {
      // Small writing covers many texels a pixel: average them, or it shimmers.
      let dx = dpdx(in.uv) * 0.25; let dy = dpdy(in.uv) * 0.25;
@@ -1085,7 +1379,7 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 diff -ru a/parts/letters.wgsl b/parts/letters.wgsl
 --- a/parts/letters.wgsl
 +++ b/parts/letters.wgsl
-@@ -2,7 +2,394 @@
+@@ -2,7 +2,445 @@
  @group(0) @binding(1) var anchors: texture_2d<f32>;
  @group(0) @binding(2) var normals: texture_2d<f32>;
  
@@ -1095,7 +1389,7 @@ diff -ru a/parts/letters.wgsl b/parts/letters.wgsl
 +// then each letter's row and its place in it.
 +@group(0) @binding(7) var sheet: texture_2d<f32>;
 +
-+struct Splat { eye: vec4<f32>, grain: f32, at: vec3<f32>, a1: vec3<f32>, a2: vec3<f32>, normal: vec3<f32>, colour: vec3<f32>, opacity: f32, letter: f32, kind: f32 }
++struct Splat { eye: vec4<f32>, grain: f32, at: vec3<f32>, a1: vec3<f32>, a2: vec3<f32>, normal: vec3<f32>, colour: vec3<f32>, opacity: f32, letter: f32, kind: f32, beside: vec3<f32>, rim: vec3<f32> }   // EARS: how far off the next line is, and the rim
 +fn bone(i: f32) -> vec3<f32> { let k = i32(i); return textureLoad(sheet, vec2<i32>(k & 255, k >> 8u), 0).xyz; }
 +// ---- EYES ----
 +// Her eyes are lines of very small writing on two balls. Each letter knows only
@@ -1198,6 +1492,7 @@ diff -ru a/parts/letters.wgsl b/parts/letters.wgsl
 +    let r = sqrt(max(1.0 - x * x / 0.0025, 0.0)); let a = -0.75 + line.x * 0.085;
 +    let tip = ramp(1.5, -0.1, a) * up_;
 +    var at = vec3<f32>(x, -0.052 + 0.032 * sin(a) * (0.35 + 0.65 * r) + 0.042 * tip, 0.170 + 0.066 * cos(a) * (0.45 + 0.55 * r) + 0.018 * tip) + jaw * vec3<f32>(1.0, 0.55, 0.7);
++    at.y += 0.013 * ramp(0.12, 0.28, frame.jaw.x) * (1.0 - up_);   // an open mouth shows the back of it over her lower teeth
 +    // Out between them it is narrow and low, and rounded at its end.
 +    at = mix(at, vec3<f32>(x * 0.70, lickAt() + 0.0112 * sin(a) - 7.0 * 0.49 * x * x, 0.252 + 0.016 * cos(a) - 9.0 * x * x), out_);
 +    let slope = vec3<f32>(0.0, 0.032 * cos(a) * (0.35 + 0.65 * r), -0.066 * sin(a) * (0.45 + 0.55 * r));
@@ -1207,11 +1502,13 @@ diff -ru a/parts/letters.wgsl b/parts/letters.wgsl
 +    let rim = rimOf(2.0, at.x);
 +    let shade = mix(0.12, 1.0, ramp(0.0, 0.022, rim.x - at.y)) * ramp(0.004, 0.018, rim.x - rim.z);
 +    let l = (0.15 + wrap * wrap) * shade * ramp(0.052, 0.015, abs(x)) * (0.55 + 0.45 * up_) * (1.0 - 0.45 * soft_(x / 0.004));
-+    (*s).colour = vec3<f32>(0.78, 0.22, 0.50) * l * ramp(mix(0.15, 0.50, out_), mix(0.60, 0.85, out_), n.z) * (0.78 + 0.44 * (*s).grain);
++    (*s).colour = vec3<f32>(0.90, 0.26, 0.56) * l * ramp(mix(0.15, 0.50, out_), mix(0.60, 0.85, out_), n.z) * (0.78 + 0.44 * (*s).grain);
 +    (*s).at = at + n * 0.001; (*s).normal = n;
 +    (*s).a1 = ax * BITE * 1.12 * (1.0 - 0.28 * out_); (*s).a2 = normalize(mix(normalize(slope), vec3<f32>(0.0, cos(a), -sin(a)), out_)) * BITE * 1.12 * (1.0 - 0.15 * out_);
++    // Her lower teeth stand in front of it.
++    let before_ = mix(ramp(0.0, 0.0035, at.y - (-0.0145 + 1.9 * x * x + jaw.y)), 1.0, min(up_, 1.0));
 +    // There is less of it between her teeth, and so fewer lines.
-+    (*s).opacity = ends * ramp(0.02, 0.08, l) * (1.0 - ramp(0.0, 0.6, out_) * step(0.5, line.x - 3.0 * floor(line.x / 3.0)));
++    (*s).opacity = ends * before_ * ramp(0.02, 0.08, l) * (1.0 - ramp(0.0, 0.6, out_) * step(0.5, line.x - 3.0 * floor(line.x / 3.0)));
 +}
 +// ---- end of TEETH ----
 +// ---- LIDS ----
@@ -1247,14 +1544,17 @@ diff -ru a/parts/letters.wgsl b/parts/letters.wgsl
 +    let edge = lashOf(eye, p.x);
 +    p = vec3<f32>(p.xy + way * clamp(edge.y - p.z, -0.05, 0.05), edge.y);
 +    let lash = lashOf(eye, p.x); let crease = foldOf(eye, 0, (p.x - ball.x) / (ball.w * SPAN) * 0.5 + 0.5).x;
-+    let inside = min(crease - 0.0035 - p.y, p.y - lash.z + 0.0085);
-+    return 1.0 - ramp(-0.0003, 0.0003, inside) * ramp(1.045, 1.035, acrossEye(ball, p.x) - 0.09 * step((p.x - ball.x) * sign(ball.x), 0.0));   // a little beyond the inner corner
++    let m_ = acrossEye(ball, p.x);
++    let inside = min(crease - 0.0035 - p.y, p.y - lash.z + mix(0.0088, 0.0076, ramp(0.60, 1.05, m_)));   // EYES3: closer to the corners
++    return 1.0 - ramp(-0.0008, 0.0008, inside) * ramp(1.045, 1.035, acrossEye(ball, p.x) - 0.04 * step((p.x - ball.x) * sign(ball.x), 0.0));   // a little beyond the inner corner
 +}
++// EYES3: how high a brow is along itself, from her nose to her temple: rounded where it begins, drawn out to a point.
++fn browTaper(u: f32) -> f32 { return mix(1.0, 0.60, ramp(0.35, 1.0, u)) * mix(0.86, 1.0, ramp(0.0, 0.12, u)); }
 +// BROW: the middle of her brow at this distance across, and half its height there, 0 beyond its ends.
 +fn browAt(x: f32) -> vec4<f32> {
 +    let u = (abs(x) - 0.033) / 0.117;
 +    let c = foldOf(step(0.0, x), 2, select(u, 1.0 - u, x < 0.0));
-+    return vec4<f32>(c.xyz, (c.w * mix(1.0, 0.20, ramp(0.50, 1.0, u)) * mix(0.60, 1.0, ramp(0.0, 0.20, u)) + 0.0012) * step(0.035, u) * step(u, 1.0));
++    return vec4<f32>(c.xyz, (c.w * browTaper(u) * mix(1.0, 0.45, ramp(0.62, 0.80, u)) + 0.0006) * step(-0.012, u) * step(u, 1.012));   // and a little beyond them
 +}
 +const BROW_STEP: f32 = 0.6667;   // from line to line, in half heights of a brow
 +struct Fold { p: vec3<f32>, t: f32, shown: f32, size: f32 }
@@ -1265,16 +1565,21 @@ diff -ru a/parts/letters.wgsl b/parts/letters.wgsl
 +    if (group < 0.5) {
 +        // They fill the room between the lashes and the lowest line of her skin on the lid, a little closer where there is less of it.
 +        // Only as many are out from under the crease as there is room for in the middle; while the eye is open they are flatter than its edge.
-+        let mid = lashOf(eye, ball.x); let first = 0.0012; let most = foldOf(eye, 1, u).z;
-+        let fan = mix(1.0, clamp(most / 0.0255, 0.0, 1.0), 0.90);
++        let mid = lashOf(eye, ball.x); let first = 0.0012;
++        // EYES3: the room there is when it is shut, up to the lowest line of her skin as that lies now.
++        let low = foldOf(eye, 1, u); let most = max(low.x - mix(lash.z, lash.x, select(frame.lids.x, frame.lids.y, eye > 0.5)), 0.0);
++        let fan = mix(1.0, clamp(most / 0.0255, 0.68, 1.0), 0.90);
 +        let y = lash.x + first + (off - first) * fan + max(mid.x - lash.x, 0.0) * 0.45 * clamp((off - 0.002) / 0.006, 0.0, 1.0);
++        // EYES3: where they end and the lines of her skin take over: `ride` in stage.as has the same curve. Open, it comes down to the lashes at either corner.
++        let shut_ = select(frame.lids.x, frame.lids.y, eye > 0.5); let lines_ = clamp(foldOf(eye, 0, 0.5).x - mid.x - 0.0080, 0.0012, 0.0192);
++        let leaf_ = mix(max(first + (lines_ - first) * fan + max(mid.x - lash.x, 0.0) * 0.45 + 0.0030, 0.0050), 0.0050, ramp(0.80, 1.04, m) * (1.0 - ramp(0.5, 0.95, shut_)));
 +        f.size = size * select(fan, 1.0, off < 0.002);
 +        f.shown = ramp(0.0076, 0.0086, foldOf(eye, 0, 0.5).x - mid.x - off) * ramp(0.0070, 0.0080, ends.x - y) * ramp(1.03, 1.00, m);
-+        if (off > 0.002) { f.shown *= ramp(most - 0.0014, most - 0.0022, y - lash.x) * ramp(0.0017, 0.0020, f.size); }
++        if (off > 0.002) { f.shown *= ramp(most - 0.0036, most - 0.0046, y - lash.x) * ramp(leaf_ - 0.0010, leaf_ - 0.0020, y - lash.x); }
 +        f.t = clamp((y - lash.x) / max(ends.x - lash.x, 1e-4), 0.0, 1.0); f.p = vec3<f32>(x, y, mix(lash.y, ends.y, f.t));
 +    } else {
-+        let y = lash.z - off; f.size = size;
-+        f.shown = ramp(0.96, 0.92, m);
++        let by = mix(1.0, 0.75, ramp(0.60, 1.05, m)); let y = lash.z - off * by; f.size = size * mix(0.60, 1.0, by);   // EYES3: they draw in to the corners
++        f.shown = select(ramp(1.02, 0.98, m), ramp(0.96, 0.92, m), off < 0.002);
 +        f.t = clamp((lash.z - y) / max(lash.z - ends.z, 1e-4), 0.0, 1.0); f.p = vec3<f32>(x, y, mix(lash.w, ends.w, f.t));
 +    }
 +    return f;
@@ -1289,31 +1594,29 @@ diff -ru a/parts/letters.wgsl b/parts/letters.wgsl
 +        let x = ball.x + (f - 0.5) * LONG;
 +        let a = foldPoint(eye, group, off, size, x - 0.0015); let b = foldPoint(eye, group, off, size, x + 0.0015);
 +        p = a.p; q = b.p; at = (p + q) * 0.5; let t = (a.t + b.t) * 0.5;
-+        // A word is there whole or not at all: asked near both its ends.
-+        let step_ = LONG / in_.w; let after_ = floor((*s).colour.z / 32.0); let before = (*s).colour.z - after_ * 32.0;
-+        let in_by = 0.15 * (before + after_);
-+        let first = foldPoint(eye, group, off, size, x - (before - in_by) * step_); let last = foldPoint(eye, group, off, size, x + (after_ - in_by) * step_);
-+        shown = min(first.shown, last.shown) * ramp(0.0, 0.03, f - before / in_.w) * ramp(1.0, 0.97, f + after_ / in_.w);
++        // EYES3: a letter at a time, as on her lips, so that every line ends on the same curve.
++        shown = 0.5 * (a.shown + b.shown) * ramp(0.0, 0.03, f) * ramp(1.0, 0.97, f);
 +        size = (a.size + b.size) * 0.5;
 +        // No letter is left lying on its side where a line runs down into a corner.
-+        { let run_ = select(q.xy - p.xy, last.p.xy - first.p.xy, before + after_ > 0.5); shown *= select(ramp(0.66, 0.71, normalize(run_).x), ramp(0.84, 0.88, normalize(run_).x), off > 0.002); }
++        shown *= select(ramp(0.66, 0.71, normalize(q.xy - p.xy).x), ramp(0.78, 0.84, normalize(q.xy - p.xy).x), off > 0.002);
 +        lit = foldLight(eye, select(3, 4, group > 0.5), (x - ball.x) / (ball.w * SPAN) * 0.5 + 0.5);
 +        lit[0] = vec4<f32>(normalize(mix(normalize(at - ball.xyz), lit[0].xyz, 0.35 + 0.65 * t)), 0.0);
 +        (*s).eye.x = select(2.0, 2.1, off < 0.002 && group < 0.5);   // 2.1 for her lashes
 +    } else {
 +        // A brow: fine lines along an arch, that draw together a little and grow smaller towards her temple.
-+        let k = 0.45; let g = select(f, 1.0 - f, side < 0.0); let full = 1.0 - exp(-k);
-+        let out = (1.0 - exp(-k * g)) / full; let less = exp(-k * g);
++        let k = 0.80; let g = select(f, 1.0 - f, side < 0.0); let full = 1.0 - exp(-k);
++        let out = (1.0 - exp(-k * g)) / full; let less = exp(-k * g); let u_ = out;
 +        let u = select(1.0 - out, out, side > 0.0);
-+        let a = foldOf(eye, 2, u); let e = 0.012;
++        let a = foldOf(eye, 2, u); let e = 0.012; let high = a.w * browTaper(u);
 +        let c = foldOf(eye, 2, u - e); let d = foldOf(eye, 2, u + e);
-+        at = a.xyz + vec3<f32>(0.0, off * a.w, 0.0); p = c.xyz + vec3<f32>(0.0, off * c.w, 0.0); q = d.xyz + vec3<f32>(0.0, off * d.w, 0.0);
++        at = a.xyz + vec3<f32>(0.0, off * high, 0.0); p = c.xyz + vec3<f32>(0.0, off * c.w * browTaper(u - e), 0.0); q = d.xyz + vec3<f32>(0.0, off * d.w * browTaper(u + e), 0.0);
 +        lit = foldLight(eye, 5, u);
-+        // The middle ones start first, and the outer ones end first, from below: that is what draws it to a point. A letter at a time, so that their shape holds still.
-+        let from_ = 0.16 * off * off; let to = 1.0 - select(0.34, 0.46, off < 0.0) * pow(abs(off), 1.2);
-+        shown = ramp(from_, from_ + 0.05, g) * ramp(to, to - 0.05, g) * mix(0.55, 1.0, ramp(0.0, 0.14, g));
++        // EYES3: the middle two run its whole length and the outer two a little less, and at either end the letters
++        // grow small, not faint, so that it is drawn to a point and no word is cut across.
++        let outer_ = step(0.5, abs(off)); let from_ = 0.05 * outer_; let to = 1.0 - 0.24 * outer_ - 0.05 * step(off, -0.5);
++        let tip = ramp(from_, from_ + 0.04, u_) * ramp(to, to - 0.16, u_); shown = ramp(0.03, 0.30, tip);
 +        // Never taller than there is room for between two lines (BROW in eyes.py), so no two are written over each other.
-+        size = min(size * less * k / full, 1.10 * BROW_STEP * a.w * normalize(q - p).x);
++        size = min(size * less * k / full, 1.10 * BROW_STEP * high * normalize(q - p).x) * mix(select(0.45, 0.88, u_ < 0.5), 1.0, tip);
 +        (*s).eye.x = 2.3;
 +    }
 +    let ax = normalize(q - p); let ay = normalize(cross(normalize(vec3<f32>(lit[0].x * 0.4, 0.0, 1.0)), ax));
@@ -1330,28 +1633,34 @@ diff -ru a/parts/letters.wgsl b/parts/letters.wgsl
 +const LIP_LINES: i32 = 8;
 +const LIP_GAP: f32 = 0.0045;
 +const LIP_HALF: f32 = 0.125;
-+const LIP_STEP: f32 = 0.00252;  // from letter to letter
 +// `which` is 0 for the contour, then the lines, then how each lies.
 +fn lipAt(lip: f32, which: i32, at: f32) -> vec4<f32> {
 +    let k = clamp(at, 0.0, 1.0) * (LIP_AT - 1.0); let j = min(i32(k), i32(LIP_AT) - 2);
 +    let i = i32(frame.within.y) * 256 - i32(RIM) * 3 - i32(COLS) * 12 - i32(LIP_AT) * ((2 - i32(lip + 0.5)) * (1 + 2 * LIP_LINES) - which) + j;
 +    return mix(textureLoad(sheet, vec2<i32>(i & 255, i >> 8u), 0), textureLoad(sheet, vec2<i32>((i + 1) & 255, (i + 1) >> 8u), 0), k - f32(j));
 +}
-+// The lines of her skin stop at her lips: 1 outside, 0 within. `way` as in outsideLeaf.
-+fn outsideLips(p_: vec3<f32>, room: f32, way: vec2<f32>) -> f32 {
-+    if (p_.z < 0.14 || abs(p_.y + 0.02) > 0.13 || abs(p_.x) > 0.14) { return 1.0; }
-+    let ends = lipAt(0.0, 0, 0.5); let wide = ends.w - ends.z; var p = p_;
-+    let near = lipAt(0.0, 0, (p.x - ends.z) / wide); p = vec3<f32>(p.xy + way * clamp(near.y - p.z, -0.03, 0.03), p.z);
-+    let u = (p.x - ends.z) / wide; // Nothing goes down into the dip of the bow.
-+    let bow = ramp(0.135, 0.100, abs(u - 0.5)); let top = mix(lipAt(0.0, 0, u).x, max(lipAt(0.0, 0, u).x, 0.5 * (lipAt(0.0, 0, 0.395).x + lipAt(0.0, 0, 0.605).x)), bow); let foot = lipAt(1.0, 0, u).x;
-+    let inside = min(top + room * 0.75 - p.y, p.y - foot + room);
-+    return 1.0 - ramp(-0.0003, 0.0003, min(inside, min(u, 1.0 - u) * wide + room));
++// The lines of her skin run right up to her lips: how far off a place is, square to the contour, and below 0 within.
++// `way` as in outsideLeaf.
++fn offLip(lip: f32, p_: vec3<f32>, way: vec2<f32>, ends: vec2<f32>) -> f32 {
++    let wide = ends.y - ends.x; var p = p_.xy; var u = 0.0;
++    // Where the line of sight passes the contour of this lip.
++    for (var i = 0; i < 2; i++) { u = (p.x - ends.x) / wide; p = p_.xy + way * clamp(lipAt(lip, 0, u).y - p_.z, -0.04, 0.04); }
++    u = (p.x - ends.x) / wide; let past = max(max(-u, u - 1.0), 0.0) * wide; var edge = lipAt(lip, 0, u).x;
++    if (past > 0.0) { return length(vec2<f32>(past, p.y - edge)); }
++    // Nothing goes down into the dip of the bow.
++    if (lip < 0.5) { edge = mix(edge, max(edge, 0.5 * (lipAt(0.0, 0, 0.395).x + lipAt(0.0, 0, 0.605).x)), 0.6 * ramp(0.135, 0.100, abs(u - 0.5))); }
++    let i = max(u - 0.106, 0.0); let j = min(u + 0.106, 1.0); let steep = abs(lipAt(lip, 0, j).x - lipAt(lip, 0, i).x) / ((j - i) * wide);
++    return (p.y - edge) * select(-1.0, 1.0, lip < 0.5) / sqrt(1.0 + steep * steep);
++}
++fn offLips(p: vec3<f32>, way: vec2<f32>) -> f32 {
++    if (p.z < 0.14 || abs(p.y + 0.02) > 0.13 || abs(p.x) > 0.14) { return 1.0; }
++    let ends = lipAt(0.0, 0, 0.5).zw; return max(offLip(0.0, p, way, ends), offLip(1.0, p, way, ends));
 +}
 +fn lipLetter(s: ptr<function, Splat>, in_: vec4<f32>, line: vec4<f32>) {
-+    let lip = line.y; let n = i32(line.x + 0.5);
++    let lip = line.y; let n = i32(line.x + 0.5); let pace = LIP_HALF * 2.016 / in_.w;
 +    // They go the way of the words on her skin, at two thirds of their speed, being finer, and no two lines quite alike.
-+    let f = fract((in_.z - frame.params.x * (0.34 + 0.08 * line.w) / LIP_STEP - line.w * 3.0) / in_.w); let long = (f - 0.5) * in_.w * LIP_STEP;
-+    let u = long / LIP_HALF * 0.5 + 0.5; let step_ = LIP_STEP / LIP_HALF * 0.5; let e = step_ * 0.6;
++    let f = fract((in_.z - frame.params.x * (0.34 + 0.08 * line.w) / pace - line.w * 3.0) / in_.w); let long = (f - 0.5) * in_.w * pace;
++    let u = long / LIP_HALF * 0.5 + 0.5; let step_ = pace / LIP_HALF * 0.5; let e = step_ * 0.6;
 +    let a = lipAt(lip, 1 + n, u - e); let b = lipAt(lip, 1 + n, u + e); let here = lipAt(lip, 1 + n, u); let lie = lipAt(lip, 1 + LIP_LINES + n, u);
 +    // They go into the dark of the corners a letter at a time: by the word, the shape of her lips would never be still.
 +    let after_ = floor((*s).colour.x / 32.0);
@@ -1359,16 +1668,47 @@ diff -ru a/parts/letters.wgsl b/parts/letters.wgsl
 +    let ax = normalize(b.xyz - a.xyz + vec3<f32>(1e-7, 0.0, 0.0)); var nn = normalize(vec3<f32>(0.0, lie.xy)); nn = normalize(nn - ax * dot(nn, ax));
 +    (*s).at = here.xyz; (*s).normal = nn;
 +    let size = here.w * 1.20;
-+    (*s).a1 = ax * mix(size, LIP_GAP * 1.20, 0.6); (*s).a2 = normalize(cross(nn, ax)) * size;
++    (*s).a1 = ax * mix(size, pace * 2.143, 0.6); (*s).a2 = normalize(cross(nn, ax)) * size;
 +    (*s).opacity = shown; (*s).colour = vec3<f32>(0.42, 0.13, 0.30);   // what it takes into the weather
 +    (*s).eye.x = 2.4; (*s).eye.w = clamp(lie.z * 0.1, 0.0, 1.0);   // how many lines it is from where they part, in tenths
 +    (*s).grain = hash(u32(line.w * 65536.0) + u32(in_.z + after_) * 101u);   // one for the word
 +}
 +// ---- end of LIPS ----
++// ---- EARS ----
++// Lines that curve along each ear, from its rim in to the hollow (eyes.py). They run up behind it and over on her right
++// ear, and over and down on her left, so that they are read from outside on both.
++const EAR_AT: f32 = 32.0;       // as in eyes.py
++fn earAt(first: f32, u: f32) -> array<vec4<f32>, 2> {
++    let k = clamp(u, 0.0, 1.0) * (EAR_AT - 1.0); let j = min(floor(k), EAR_AT - 2.0); let i = i32(first + j); let i2 = i + 1; let y = i32(frame.within.y);
++    let a = vec2<i32>((i & 63) * 4, (i >> 6u) + y); let b = vec2<i32>((i2 & 63) * 4, (i2 >> 6u) + y);
++    return array<vec4<f32>, 2>(mix(textureLoad(sheet, a + vec2<i32>(1, 0), 0), textureLoad(sheet, b + vec2<i32>(1, 0), 0), k - j), mix(textureLoad(sheet, a + vec2<i32>(3, 0), 0), textureLoad(sheet, b + vec2<i32>(3, 0), 0), k - j));
++}
++fn earLetter(s: ptr<function, Splat>, in_: vec4<f32>, line: vec4<f32>) {
++    (*s).opacity = 0.0; (*s).eye = vec4<f32>(2.8, line.x, 0.0, 0.0);
++    if (line.z > 9.5) { return; }   // not a letter, but where a line is
++    let side = select(-1.0, 1.0, line.y > 0.5); let first = (*s).colour.x;
++    let f = fract((in_.z - frame.params.x * (0.34 + 0.08 * line.w) / 0.0029 - line.w * 3.0) / in_.w); let u = select(1.0 - f, f, side > 0.0); let e = 0.8 / in_.w * side;
++    let turn = vec3<f32>(-side, 1.0, 1.0); let here = earAt(first, u); let a = earAt(first, u - e)[0].xyz * turn; let b = earAt(first, u + e)[0].xyz * turn;
++    let ax = normalize(b - a + vec3<f32>(0.0, 1e-7, 0.0)); let n = normalize(vec3<f32>(side * 0.80, 0.05, 0.60)); let ay = normalize(cross(n, ax));
++    (*s).at = here[0].xyz * turn; (*s).normal = n; (*s).a1 = ax * 0.0029 * 1.95; (*s).a2 = ay * here[0].w;
++    let next = select(EAR_AT, -EAR_AT, line.x > 2.5) * select(1.0, 0.0, line.x > 3.5); (*s).beside = (earAt(first + next, u)[0].xyz - here[0].xyz) * turn; (*s).rim = (earAt(first - EAR_AT * line.x, u)[0].xyz - here[0].xyz) * turn;
++    (*s).opacity = here[1].x; (*s).colour = vec3<f32>(0.14, 0.16, 0.40);
++    (*s).eye.z = step(fract(line.w * 7.0 + in_.z * 0.618), 0.33); (*s).eye.w = u;
++    (*s).grain = hash(u32(line.w * 65536.0) + u32(in_.z) * 101u);
++}
++// The lines of her head stop at her ears: 1 outside, 0 under one. `y` and `z` are where, on her side.
++fn offEar(p: vec3<f32>) -> f32 {
++    if (abs(p.x) < 0.16 || p.y < 0.015 || p.y > 0.175) { return 1.0; }
++    let up = max(p.y - 0.125, 0.0) / 0.039; let down = max(0.125 - p.y, 0.0) / 0.065;
++    let back = -0.108 + 0.044 * pow(up, 2.6) + 0.035 * pow(down, 1.15) + 0.9 * max(0.05 - p.y, 0.0); let front = 0.006 - 0.30 * (p.y - 0.045);
++    return 1.0 - ramp(-0.0035, 0.0015, min(p.z - back, front - p.z)) * ramp(0.024, 0.030, p.y) * ramp(0.167, 0.161, p.y);
++}
++// ---- end of EARS ----
 +fn eyeLetter(s: ptr<function, Splat>, in_: vec4<f32>, line: vec4<f32>) {
 +    let ball = select(frame.eyeL, frame.eyeR, line.y > 0.5);
 +    let what = line.z; let seed = line.w; let t = frame.camera.w;
 +    if (what > 4.5 && what < 7.5) { toothLetter(s, in_, line); return; }   // TEETH
++    if (what > 8.5) { earLetter(s, in_, line); return; }   // EARS
 +    var d = vec3<f32>(0.0, 0.0, 1.0); var ax = vec3<f32>(1.0, 0.0, 0.0); var ay = vec3<f32>(0.0, 1.0, 0.0);
 +    var size = 0.0; var shown = 1.0;
 +    // One in three is kept when she comes apart: the rest were too fine to miss.
@@ -1447,6 +1787,11 @@ diff -ru a/parts/letters.wgsl b/parts/letters.wgsl
 +    let tie = textureLoad(sheet, vec2<i32>(x, y), 0);
 +    let in_ = textureLoad(sheet, vec2<i32>(x + 1, y), 0);
 +    let axes = textureLoad(sheet, vec2<i32>(x + 2, y), 0);
++    // SPEED: writing that is placed by rule hangs from no triangle.
++    if (tie.w >= 384.0) {
++        var e: Splat; e.kind = floor(tie.w / 64.0); e.letter = tie.w - e.kind * 64.0;
++        e.colour = textureLoad(sheet, vec2<i32>(x + 3, y), 0).rgb; eyeLetter(&e, in_, axes); return e;
++    }
 +    let p = bone(tie.x);
 +    let e1 = bone(tie.y) - p; let e2 = bone(tie.z) - p;
 +    var s: Splat;
@@ -1481,7 +1826,7 @@ diff -ru a/parts/letters.wgsl b/parts/letters.wgsl
  
  fn texel(index: u32) -> vec2<i32> {
      let width = u32(frame.counts.z);
-@@ -30,6 +417,13 @@
+@@ -30,6 +468,13 @@
      return seat;
  }
  fn seatOf(row: vec4<f32>, glyph: vec4<f32>) -> Seat {
@@ -1495,7 +1840,7 @@ diff -ru a/parts/letters.wgsl b/parts/letters.wgsl
      var a = u32(max(glyph.w, 0.0));
      var b = a;
      var t = 0.0;
-@@ -55,10 +449,16 @@
+@@ -55,10 +500,16 @@
      let n = mix(na.xyz, nb.xyz, t);
      var seat: Seat;
      seat.local = mix(pa.xyz, pb.xyz, t);
@@ -1532,19 +1877,110 @@ diff -ru a/parts/perform.as b/parts/perform.as
 diff -ru a/parts/poise.as b/parts/poise.as
 --- a/parts/poise.as
 +++ b/parts/poise.as
-@@ -115,7 +115,7 @@
+@@ -46,6 +46,8 @@
+     blinks: bool = false;      // asks for a blink, this step only
+ 
+     clock: f32 = 0;
++    time: f64 = 0;             // STEADY: as in face.as
++    darts: f32 = 0;            // how many so far
+     speaking: bool = false;
+     quiet: f32 = 9;            // since anything was heard
+     n: f32 = 0;                // gestures so far: chance is drawn from this
+@@ -60,6 +62,10 @@
+     dartAt: f32 = 0.5;
+     toX: f32 = 0;
+     toY: f32 = 0;
++    fromX: f32 = 0;            // where the step the eyes are taking began, when, and how long it lasts
++    fromY: f32 = 0;
++    stepAt: f32 = -9;
++    stepTakes: f32 = 0.04;
+     away: f32 = 0;             // until when the eyes are off thinking
+     a: Weight = new Weight();
+     b: Weight = new Weight();
+@@ -83,13 +89,19 @@
+         this.takes = takes * between(n + 5, 0.85, 1.25);
+         this.shiftAt = this.clock + (this.speaking ? between(n + 6, 0.9, 2.1) : between(n + 6, 2.2, 4.6));
+     }
++    /** Eyes go somewhere in one step, the further the longer, and are still at either end of it. */
++    glance(x: f32, y: f32): void {
++        this.fromX = this.eyeX; this.fromY = this.eyeY; this.toX = x; this.toY = y;
++        this.stepAt = this.clock; this.stepTakes = 0.032 + 0.17 * Mathf.hypot(x - this.eyeX, y - this.eyeY);
++    }
+     nod(by: f32, takes: f32): void {
+         this.nodAt = this.clock; this.nodBy = by; this.nodTakes = takes;
+-        this.lean = chance(this.n * 7.7 + this.clock) * 2 - 1;
++        this.lean = chance(this.n * 7.7) * 2 - 1;
+     }
+ 
+     move(dt: f32, voice: f32): void {
+-        let t = (this.clock += dt);
++        this.time += dt;
++        let t = (this.clock = <f32>this.time);
+         this.blinks = false;
+         this.loud = this.near.to(voice, 0.075, dt);
+         this.glow = this.far.to(voice, 0.42, dt);
+@@ -103,9 +115,9 @@
+             this.shift(1, 0.7);
+             if (chance(this.n * 3.3) < 0.45) {
+                 this.away = t + between(this.n * 4.1, 0.5, 1.0);
+-                this.toX = (this.aimYaw > 0 ? <f32>1 : <f32>-1) * between(this.n * 2.9, 0.12, 0.22);
+-                this.toY = between(this.n * 5.9, -0.03, 0.09);
++                this.glance((this.aimYaw > 0 ? <f32>1 : <f32>-1) * between(this.n * 2.9, 0.12, 0.20), between(this.n * 5.9, -0.03, 0.09));
+                 this.dartAt = this.away;
++                if (chance(this.n * 8.3) < 0.5) this.blinks = true;   // a long look away is often made behind a blink
+             }
+         } else if (this.speaking && this.quiet > 0.28) {
+             // And ends: come back, settle, and blink.
+@@ -114,8 +126,8 @@
+             this.blinks = true;
              if (t > this.nodAt + this.nodTakes) this.nod(0.45, 0.95);
          } else if (t > this.shiftAt) {
-             this.shift(this.speaking ? 0.9 : 0.6, this.speaking ? 0.85 : 1.3);
+-            this.shift(this.speaking ? 0.9 : 0.6, this.speaking ? 0.85 : 1.3);
 -            if (chance(this.n * 6.1) < 0.35) this.blinks = true;
++            this.shift(this.speaking ? 0.9 : 0.8, this.speaking ? 0.85 : 1.3);
 +            if (t > 2.4 && chance(this.n * 6.1) < 0.35) this.blinks = true;   // not as soon as she is met
          }
  
          // Some of the words leant on get a nod; most do not need one.
+@@ -138,13 +150,19 @@
+         // Eyes go in quick steps with rests between. They stay on whoever is
+         // there, bar small steps about the face, unless off finding a word.
+         if (t > this.dartAt) {
+-            let n = t * 7.3;
+-            this.dartAt = t + between(n, 0.45, 1.1) + chance(n + 1) * chance(n + 4) * 2.4;
+-            this.toX = (chance(n + 2) - 0.5) * 0.07;
+-            this.toY = (chance(n + 3) - 0.5) * 0.04;
++            let n = (this.darts += 1) * 7.3, from = Mathf.max(this.dartAt, t - 0.05);
++            // Listening, she now and then looks past whoever it is for a moment, or she would be staring.
++            let off = !this.speaking && t > this.away + 3.2 && t > 2.4 && chance(n + 6) < 0.30;
++            if (off) {
++                this.away = from + between(n + 7, 0.45, 0.95); this.dartAt = this.away;
++                this.glance((chance(n + 8) < 0.5 ? <f32>-1 : <f32>1) * between(n + 9, 0.09, 0.16), between(n + 10, -0.05, 0.05));
++            } else {
++                this.dartAt = from + between(n, 0.35, 0.95) + chance(n + 1) * chance(n + 4) * 1.1;
++                this.glance((chance(n + 2) - 0.5) * 0.075, (chance(n + 3) - 0.5) * 0.042);
++            }
+         }
+-        let quick: f32 = 1 - Mathf.exp(-dt * 42);
+-        this.eyeX += (this.toX - this.eyeX) * quick;
+-        this.eyeY += (this.toY - this.eyeY) * quick;
++        let k = Mathf.min(1, Mathf.max(0, (t - this.stepAt) / this.stepTakes)); k = k * k * k * (k * (k * 6 - 15) + 10);
++        this.eyeX = this.fromX + (this.toX - this.fromX) * k;
++        this.eyeY = this.fromY + (this.toY - this.fromY) * k;
+     }
+ }
 diff -ru a/parts/post.wgsl b/parts/post.wgsl
 --- a/parts/post.wgsl
 +++ b/parts/post.wgsl
-@@ -32,14 +32,16 @@
+@@ -2,6 +2,7 @@
+ @group(0) @binding(1) var source: texture_2d<f32>;
+ @group(0) @binding(2) var glow: texture_2d<f32>;
+ @group(0) @binding(3) var smooth_: sampler;
++@group(0) @binding(4) var behind: texture_2d<f32>;
+ 
+ @vertex
+ fn vsPost(@builtin(vertex_index) vertex: u32) -> Fullscreen { return fullscreen(vertex); }
+@@ -32,16 +33,28 @@
      let p = vec2<f32>((uv.x - 0.5) * aspect, 0.5 - uv.y);
      let d = length(p - vec2<f32>(0.0, 0.08));
      let tint = frame.tint.rgb;
@@ -1563,21 +1999,91 @@ diff -ru a/parts/post.wgsl b/parts/post.wgsl
 +    c += tint * cloud * (0.004 + storm * 0.05);
      let lit = exp(-pow(length(p - vec2<f32>(frame.bolt.x * 0.35, 0.42)) * 1.7, 2.0));
      c += vec3<f32>(0.42, 0.48, 0.85) * frame.bolt.w * (cloud * 0.9 + 0.06) * lit;
++    return c;
++}
++// SPEED: there is nothing sharp in it, so it is painted once at a quarter of the size.
++@fragment
++fn fsSky(in: Fullscreen) -> @location(0) vec4<f32> { return vec4<f32>(sky(in.uv), 1.0); }
++// The line where the sea meets it is sharp, and is drawn at full size.
++fn horizon(uv: vec2<f32>) -> vec3<f32> {
++    let p = vec2<f32>((uv.x - 0.5) * frame.view.x / frame.view.y, 0.5 - uv.y);
++    let tint = frame.tint.rgb;
++    var c = vec3<f32>(0.0);
      // A low light on the horizon while there is a sea.
+     let water = frame.force.z;
+     if (water > 0.001) {
+@@ -58,12 +71,12 @@
+ fn fsGrade(in: Fullscreen) -> @location(0) vec4<f32> {
+     // A touch of lens: red and blue part company at the corners.
+     let off = (in.uv - 0.5) * dot(in.uv - 0.5, in.uv - 0.5) * 0.006;
+-    let mid = textureSampleLevel(source, smooth_, in.uv, 0.0);
++    let mid = textureLoad(source, vec2<i32>(in.clip.xy), 0);
+     let scene = vec3<f32>(textureSampleLevel(source, smooth_, in.uv + off, 0.0).r, mid.g, textureSampleLevel(source, smooth_, in.uv - off, 0.0).b);
+     let halo = textureSampleLevel(glow, smooth_, in.uv, 0.0).rgb;
+     let clear = frame.view.w;
+     let a = clamp(mid.a, 0.0, 1.0);
+-    let back = sky(in.uv) * (1.0 - clear);
++    let back = (textureSampleLevel(behind, smooth_, in.uv, 0.0).rgb + horizon(in.uv)) * (1.0 - clear);
+     var c = scene + halo * 0.06 + back * (1.0 - a);
+     let v = in.uv - 0.5;
+     c *= 1.0 - dot(v, v) * 0.75 * (1.0 - clear);
+diff -ru a/parts/sim.wgsl b/parts/sim.wgsl
+--- a/parts/sim.wgsl
++++ b/parts/sim.wgsl
+@@ -60,7 +60,7 @@
+         let r = 0.12 + 0.40 * pow(-log(1.0 - r0 * 0.985), 0.8);
+         let arm = floor(r1 * 3.0) * (2.0 * PI / 3.0);
+         let spread = (hash(i * 5u + 14u) - 0.5) + (hash(i * 5u + 15u) - 0.5);
+-        let a = arm + log(r + 0.05) * 2.1 + spread * (1.25 - r * 0.3) - t * 0.32 - (t - 16.0) * 0.07 / (r + 0.3);
++        let a = arm + log(r + 0.05) * 2.1 + spread * (1.25 - r * 0.3) - t * 0.32 - 20.0 * sin((t - 16.0) / 20.0) * 0.07 / (r + 0.3);   // STEADY: its arms wind up and unwind, or after ten minutes there would be none
+         let lift = (hash(i * 5u + 16u) - 0.5) * 0.09 * exp(-r * 1.5);
+         var p = vec3<f32>(cos(a) * r, lift, sin(a) * r);
+         if (core > 0.5) {
+@@ -109,7 +109,9 @@
+     var lock = was.w;
+     var v = going.xyz;
+     let spot = seaSeat(i);
+-    if (frame.params.w > 0.5) {
++    // SPEED: while she was whole nobody worked this out, so the first time it is wanted again every letter is where it is seen.
++    let woken = frame.params.w > 1.5;
++    if (woken) { p = home; lock = 1.0; v = vec3<f32>(0.0); } else if (frame.params.w > 0.5) {
+         p = select(vec3<f32>(spot.x, swell(spot, t), spot.y), home, grip > 0.99);
+         lock = step(0.99, grip);
+         v = vec3<f32>(0.0);
+@@ -232,7 +234,9 @@
+     }
+     if (lock >= 1.0) {
+         // It keeps the speed the head carries it at, and leaves with that.
+-        v = (home - was.xyz) / max(dt, 1e-3) * step(0.002, frame.warp.x + abs(frame.warp.y));
++        // STEADY: over the whole of a slow picture, not each part of it, and in the later parts it has already moved.
++        let gone = home - select(was.xyz, home, woken);
++        v = select(going.xyz, gone / max(frame.tipped.z, 1e-3), dot(gone, gone) > 0.0) * step(0.002, frame.warp.x + abs(frame.warp.y));
+         v *= min(1.0, 7.0 / max(length(v), 1e-4));
+         p = home;
+     }
 diff -ru a/parts/stage.as b/parts/stage.as
 --- a/parts/stage.as
 +++ b/parts/stage.as
-@@ -25,11 +25,24 @@
+@@ -13,7 +13,7 @@
+ import { Image, ImageSampler, ImageWrap, ImageFilter } from "rive/image";
+ import {
+     GPUBindGroup, GPUBindGroupSampler, GPUBindGroupTexture, GPUBindGroupUBO, GPUBlendState, GPUBuffer, GPUCanvas,
+-    GPUColorAttachment, GPUColorTargetDesc, GPUDepthStencilDesc, GPUPassDesc, GPUPipeline, GPUPipelineDesc, GPURenderPass,
++    GPUColorAttachment, GPUColorTargetDesc, GPUDepthStencilDesc, GPUPassDesc, GPUPipeline, GPUPipelineDesc,
+     GPUSampler, GPUShaderModule, GPUTexture, GPUTextureDesc, GPUTextureView, GPUVertexAttribute, GPUVertexBufferLayout,
+ } from "rive/gpu";
+ import {
+@@ -25,11 +25,39 @@
  const HDR: TextureFormat = TextureFormat.rgba16float;
  const LEVELS: i32 = 5;
  export const FOV: f32 = 0.5;
 -const UBO_FLOATS: i32 = 16 + 23 * 4;
-+const UBO_FLOATS: i32 = 16 + 25 * 4;
++const UBO_FLOATS: i32 = 16 + 27 * 4;
  // Where each number lives in the frame block (see src/common.wgsl).
  export const CAMERA: i32 = 16, PLACE_A: i32 = 20, PLACE_B: i32 = 24, HEAD: i32 = 28, GATE: i32 = 32, FORCE: i32 = 36, FORM: i32 = 40,
      PARAMS: i32 = 44, COUNTS: i32 = 48, EYE_L: i32 = 52, GAZE: i32 = 60, TINT: i32 = 64, BOLT: i32 = 68,
 -    STREAM: i32 = 72, VIEW: i32 = 76, SEA: i32 = 80, VOICE: i32 = 84, WARP: i32 = 100, WITHIN: i32 = 104;
-+    STREAM: i32 = 72, VIEW: i32 = 76, SEA: i32 = 80, VOICE: i32 = 84, WARP: i32 = 100, WITHIN: i32 = 104, LIDS: i32 = 108, BITE: i32 = 112;
++    STREAM: i32 = 72, VIEW: i32 = 76, SEA: i32 = 80, VOICE: i32 = 84, WARP: i32 = 100, WITHIN: i32 = 104, LIDS: i32 = 108, BITE: i32 = 112, SPUN: i32 = 116;
 +/** EYES: how many places across each eye its lids are measured at. */
 +const RIM: i32 = 48;
 +/** TEETH: the third opening is her mouth: its middle and half its width, as in letters.wgsl. */
@@ -1587,14 +2093,29 @@ diff -ru a/parts/stage.as b/parts/stage.as
 +const COLS: i32 = 48, SPAN: f32 = 1.5, FOLDED: i32 = COLS * 6 * 2;
 +/** LIPS: the net eyes.py laid on each lip, across and in from the contour, and the lines of writing on it. For each
 +    lip its contour, then where each line is, then how it lies: LIP_AT places across each. */
-+const LIP_COLS: i32 = 41, LIP_DEEP: i32 = 10, LIP_LINES: i32 = 8, LIP_AT: i32 = 48, LIPPED: i32 = 2 * LIP_AT * (1 + 2 * LIP_LINES);
++const LIP_COLS: i32 = 41, LIP_DEEP: i32 = 12, LIP_LINES: i32 = 8, LIP_AT: i32 = 48, LIPPED: i32 = 2 * LIP_AT * (1 + 2 * LIP_LINES);
 +/** How far from line to line, and how many each lip has room for as it rests: the upper, then the lower. */
 +const LIP_GAP: f32 = 0.0045, LIP_HALF: f32 = 0.125;   // and half as far as a line can be long
 +const LIP_HAS: StaticArray<f32> = [5, 8];
++/** The first LIP_OUT rows of the net lie on her skin outside the contour. */
++const LIP_OUT: i32 = 2;
++/** The lines of her skin about her mouth are measured at so many places across it, to so many times half its width, and what that half is as she rests. */
++/** CROWN: the places round her head it is measured at, how near two lines may look, and how far apart they were laid (GAP in even.py). */
++const CROWN_AT: i32 = 96, CROWN_ROOM: f32 = 0.88, CROWN_LEAST: f32 = 0.93, CROWN_GAP: f32 = 0.0080;
++/** NOSE: the places across her nose its lines are measured at, and how far out they go. */
++const NOSE_AT: i32 = 25, NOSE_WIDE: f32 = 0.072, NOSE_SOFT: i32 = 36;
++/** BROW: how far clear of the edge of a brow the first line over it stays. */
++const BROW_CLEAR: f32 = 0.0010;
++const MOUTH_AT: i32 = 65, MOUTH_WIDE: f32 = 1.9, MOUTH_HALF: f32 = 0.08;
++/** SPEED: where in its square each letter of the sheet is inked: how far to either side in sixteenths, from the top and
++    to the bottom in eighths. The rest may be anywhere in it. */
++const INKED: StaticArray<i32> = [
++    3, 1, 6, 4, 2, 6, 4, 2, 6, 4, 1, 6, 4, 2, 6, 4, 2, 6, 3, 1, 6, 4, 2, 6, 4, 2, 6, 3, 2, 6, 2, 4, 6, 4, 1, 6, 4, 2, 6, 4, 2, 8,
++    4, 2, 8, 4, 2, 6, 4, 1, 6, 4, 0, 6, 3, 2, 6, 4, 1, 6, 2, 4, 7, 4, 1, 6, 4, 2, 8, 3, 1, 6, 4, 1, 6, 4, 2, 8, 4, 1, 6];
  // Fronts.
  export const STORM: f32 = 0, WIND: f32 = 1, MELT: f32 = 2, RISE: f32 = 3, ORB: f32 = 4;
  
-@@ -51,6 +64,10 @@
+@@ -51,6 +79,10 @@
      return Mathf.sin(t * 0.61 + seed) * 0.5 + Mathf.sin(t * 1.07 + seed * 2.3) * 0.3 + Mathf.sin(t * 1.93 + seed * 4.1) * 0.2;
  }
  
@@ -1605,11 +2126,38 @@ diff -ru a/parts/stage.as b/parts/stage.as
  function padded(at: i32): i32 { return (at + 3) & ~3; }
  
  /** How one mouth shape moves the points it touches. */
-@@ -73,10 +90,11 @@
+@@ -61,22 +93,31 @@
+     by: Int16Array = new Int16Array(0);
+ 
+     add(to: Float32Array, weight: f32, stride: i32, width: i32): void {
+-        let k = weight * this.unit;
+-        let which = this.which;
+-        let by = this.by;
+-        for (let i = 0; i < this.count; i++) {
+-            let o = <i32>which[i] * stride;
+-            let d = i * width;
+-            for (let j = 0; j < width; j++) to[o + j] += <f32>by[d + j] * k;
++        // SPEED: some hundred thousand of these a frame, so straight from memory. init has seen that they fit.
++        let k = weight * this.unit, at = to.dataStart, w = this.which.dataStart, d = this.by.dataStart, end = w + (<usize>this.count << 1);
++        let step: usize = <usize>stride << 2, wide = width == 6;
++        for (; w < end; w += 2) {
++            let o = at + <usize>load<u16>(w) * step;
++            store<f32>(o, load<f32>(o) + <f32>load<i16>(d) * k);
++            store<f32>(o, load<f32>(o, 4) + <f32>load<i16>(d, 2) * k, 4);
++            store<f32>(o, load<f32>(o, 8) + <f32>load<i16>(d, 4) * k, 8);
++            if (wide) {
++                store<f32>(o, load<f32>(o, 12) + <f32>load<i16>(d, 6) * k, 12);
++                store<f32>(o, load<f32>(o, 16) + <f32>load<i16>(d, 8) * k, 16);
++                store<f32>(o, load<f32>(o, 20) + <f32>load<i16>(d, 10) * k, 20);
++                d += 12;
++            } else d += 6;
+         }
+     }
  }
  
  const region = new rive_gpu_texture_upload_v1();
 +const boneRegion = new rive_gpu_texture_upload_v1();
++const crownRegion = new rive_gpu_texture_upload_v1();
  
  /** The head, its letters and its weather. A director extends this and says what happens. */
  export class Stage extends Layout {
@@ -1618,7 +2166,7 @@ diff -ru a/parts/stage.as b/parts/stage.as
  
      count: i32 = 0;
      skin: i32 = 0;
-@@ -84,6 +102,30 @@
+@@ -84,6 +125,66 @@
      pitch: f32 = 0;
      rest: Float32Array = new Float32Array(0);
      letterMoves: Array<Move> = [];
@@ -1632,9 +2180,36 @@ diff -ru a/parts/stage.as b/parts/stage.as
 +    lipTies: Float32Array = new Float32Array(0);       // LIPS: the net, and what it is worked out in
 +    lipBoth: Float32Array = new Float32Array(LIP_AT * LIP_DEEP * 4);
 +    lipLong: Float32Array = new Float32Array(LIP_AT * LIP_DEEP);
-+    lipSeen: Float32Array = new Float32Array(LIP_AT * 2);
++    lipSeen: Float32Array = new Float32Array(LIP_AT * 3);
 +    lipWay: Float32Array = new Float32Array(LIP_AT * 6);
 +    lipRun: Float32Array = new Float32Array(LIP_AT);
++    mouthRows: Array<i32> = [];                        // and the lines of her skin about them: the first letter of each in front, how many, and whether it lies above where they part
++    mouthY: Float32Array = new Float32Array(0);
++    mouthZ: Float32Array = new Float32Array(0);
++    mouthBy: Float32Array = new Float32Array(0);
++    mouthTo: Float32Array = new Float32Array(0);
++    mouthPlan: Float32Array = new Float32Array(0);
++    crownRows: Array<i32> = [];                        // CROWN: the lines from her brow up, first letter and how many, and her head there: where it is now, and which way it faces
++    crownGrid: Float32Array = new Float32Array(0);
++    crownNear: Int32Array = new Int32Array(0);         // the two letters each place lies between
++    crownPart: Float32Array = new Float32Array(0);     // and how far from the first to the second
++    crownAt: Float32Array = new Float32Array(0);       // which line each place has gone to
++    crownBy: Float32Array = new Float32Array(0);       // how far that is, how much it turns to face, and how many lines are left above it
++    crownCol: Float32Array = new Float32Array(0);
++    crownWas: Float32Array = new Float32Array(0);
++    crownFaces: Float32Array = new Float32Array(0);
++    crownPush: Float32Array = new Float32Array(CROWN_AT);      // BROW: how far her brows push the first of them up, in lines
++    crownShare: Float32Array = new Float32Array(0);    // and how much of that is left at each
++    crownTold: Float32Array = new Float32Array(CROWN_AT);
++    noseRows: Array<i32> = [];                         // NOSE: the lines from her upper lip to between her brows, first letter in front and how many
++    noseBy: Float32Array = new Float32Array(0);
++    noseY: Float32Array = new Float32Array(NOSE_AT);   // one line of them, and the last before it was pushed up
++    noseZ: Float32Array = new Float32Array(NOSE_AT);
++    noseWas: Float32Array = new Float32Array(NOSE_AT);
++    noseTo: Float32Array = new Float32Array(0);
++    viewX: f32 = 0;                                     // where she is seen from, as her head has it
++    viewY: f32 = 0;
++    viewZ: f32 = 0;
 +    balls: i32 = 0;
 +    eyesRest: Float32Array = new Float32Array(0);      // the eyeballs' own corners, and the lights on them
 +    ties: Float32Array = new Float32Array(0);
@@ -1642,6 +2217,15 @@ diff -ru a/parts/stage.as b/parts/stage.as
 +    rowOf: Float32Array = new Float32Array(0);
 +    glyphOf: Float32Array = new Float32Array(0);
 +    order: Float32Array = new Float32Array(0);
++    sorts: Float32Array = new Float32Array(0);         // SPEED: which letter of the sheet each is, and what it is seen through: see vsGlyph
++    hangs: Uint32Array = new Uint32Array(0);           // the corners each letter of her eyes hangs from, in bytes
++    curves: Float32Array = new Float32Array(0);        // the end of bonesNow, as it is sent
++    lineOf: Float32Array = new Float32Array(0);        // for each line its first letter, how many, and how fast it goes
++    held: f32 = 0;                                     // for how long she has been wholly herself
++    slept: bool = false;                               // and whether the weather was left alone meanwhile
++    time: f64 = -1;                                    // the clock and the drift, kept finely enough to add to all day
++    run: f64 = 0;
++    facing: Float32Array = new Float32Array(0);        // and which way each seat faces, at rest
 +    keys: Uint16Array = new Uint16Array(0);
 +    tally: Int32Array = new Int32Array(4097);
 +    drawn: i32 = 0;
@@ -1649,24 +2233,47 @@ diff -ru a/parts/stage.as b/parts/stage.as
      live: Float32Array = new Float32Array(0);
      weights: Float32Array = new Float32Array(0);
      vertices: i32 = 0;
-@@ -111,6 +153,7 @@
+@@ -109,8 +210,28 @@
+     posView: Array<GPUTextureView> = [];
+     velView: Array<GPUTextureView> = [];
      simPipe: GPUPipeline? = null;
++    writePipe: GPUPipeline? = null;                    // SPEED: each letter worked out once
++    writeGroups: Array<GPUBindGroup> = [];
++    oneTex: GPUTexture? = null;
++    twoTex: GPUTexture? = null;
++    writeTo: GPUPassDesc = new GPUPassDesc();
++    sceneTo: GPUPassDesc = new GPUPassDesc();
++    skyTo: GPUPassDesc = new GPUPassDesc();
++    gradeTo: GPUPassDesc = new GPUPassDesc();
++    simTo: Array<GPUPassDesc> = [];
++    downTo: Array<GPUPassDesc> = [];
++    upTo: Array<GPUPassDesc> = [];
++    skyPipe: GPUPipeline? = null;
++    skyGroup: GPUBindGroup? = null;
++    skyView: GPUTextureView? = null;
++    farPipe: GPUPipeline? = null;                      // her mesh while she is whole, which is most of the time
++    dimPipe: GPUPipeline? = null;
++    farGroup: GPUBindGroup? = null;
++    dimGroup: GPUBindGroup? = null;
++    quadBuffer: GPUBuffer? = null;
      glyphPipe: GPUPipeline? = null;
      bodyPipe: GPUPipeline? = null;
 +    depthPipe: GPUPipeline? = null;
      eyePipe: GPUPipeline? = null;
      boltPipe: GPUPipeline? = null;
      downPipe: GPUPipeline? = null;
-@@ -180,7 +223,7 @@
+@@ -180,8 +301,8 @@
              d.write = depth == 2;
              desc.depthStencil = d;
          }
 -        if (fs == "fsBody") desc.indexFormat = IndexFormat.uint32;
-+        if (fs == "fsHidden" || fs == "fsDepth") desc.indexFormat = IndexFormat.uint32;
-         if (fs == "fsSim") {
+-        if (fs == "fsSim") {
++        if (fs == "fsHidden" || fs == "fsDepth" || fs == "fsDim" || fs == "fsFar") desc.indexFormat = IndexFormat.uint32;
++        if (fs == "fsSim" || fs == "fsWrite") {
              let second = new GPUColorTargetDesc();
              second.format = format;
-@@ -203,7 +246,19 @@
+             desc.colorTargets = [target, second];
+@@ -203,7 +324,19 @@
          let bytes = blob.toArrayBuffer();
          let head = Float32Array.wrap(bytes, 0, 16);
          let n = <i32>head[0];
@@ -1687,7 +2294,7 @@ diff -ru a/parts/stage.as b/parts/stage.as
          this.skin = <i32>head[1];
          this.shapes = <i32>head[2];
          this.pitch = head[3];
-@@ -214,20 +269,19 @@
+@@ -214,20 +347,19 @@
          let at = 64;
          let lines = Float32Array.wrap(bytes, at, lineCount * 5);
          at += lineCount * 20;
@@ -1715,7 +2322,7 @@ diff -ru a/parts/stage.as b/parts/stage.as
          const unit: f32 = 2.0 / 32767.0;
          let line = 0;
          for (let i = 0; i < n; i++) {
-@@ -252,11 +306,32 @@
+@@ -252,11 +384,50 @@
                  glyphData[o] = 1;
                  glyphData[o + 3] = <f32>i;
              }
@@ -1736,7 +2343,7 @@ diff -ru a/parts/stage.as b/parts/stage.as
 +                glyphData[j * 4 + 1] += <f32>(to - i) * 0.01;   // and how far it reaches either side
              }
 +            i = to;
-         }
++        }
 +        for (let i = 0; i < this.splats; i++) {
 +            let o = (n + i) * 4;
 +            rowData[o] = <f32>i;
@@ -1747,11 +2354,36 @@ diff -ru a/parts/stage.as b/parts/stage.as
 +        this.rowOf = rowData;
 +        this.glyphOf = glyphData;
 +        this.order = new Float32Array(all * 2);
++        this.facing = normals;
++        this.lineOf = new Float32Array(lineCount * 3);
++        for (let i = 0; i < lineCount; i++) {
++            let o = <i32>lines[i * 5];
++            this.lineOf[i * 3] = rowData[o * 4]; this.lineOf[i * 3 + 1] = rowData[o * 4 + 1]; this.lineOf[i * 3 + 2] = rowData[o * 4 + 3] / glyphData[o * 4];
++        }
++        this.sorts = new Float32Array(all);
++        this.hangs = new Uint32Array(this.splats * 3);
++        for (let i = 0; i < this.splats; i++) for (let k = 0; k < 3; k++) this.hangs[i * 3 + k] = <u32>this.ties[i * 16 + k] * 16;
++        for (let i = 0; i < n; i++) {
++            let id = max(<i32>glyphData[i * 4 + 2], 0), k = id * 3, inked = k < INKED.length;
++            this.sorts[i] = <f32>(id + ((inked ? INKED[k] : 8) << 11) + ((inked ? INKED[k + 1] : 0) << 15) + ((inked ? INKED[k + 2] : 8) << 18));
+         }
++        for (let i = 0; i < this.splats; i++) {
++            let t = i * 16, letter = this.ties[t + 3] - 384, x = this.ties[t + 8], y = this.ties[t + 9], what = this.ties[t + 10];
++            let opening: f32 = what > 4.5 && what < 7.5 ? 3 : what > 7.5 || (what > 1.5 && what < 2.5) ? 4 : y > 0.5 ? 2 : 1;
++            this.sorts[n + i] = letter + opening * 64 + <f32>(what > 2.5 && what < 3.5 ? 512 : what > 3.5 && what < 4.5 && x < 1.5 ? 1024 : 0);
++        }
 +        this.keys = new Uint16Array(all);
          this.weights = new Float32Array(this.shapes);
  
          let size = this.vertices * 6;
-@@ -291,7 +366,32 @@
+@@ -285,13 +456,45 @@
+             at = padded(at + move.count * 2);
+             move.by = Int16Array.wrap(bytes, at, move.count * wide);
+             at = padded(at + move.count * wide * 2);
++            for (let i = 0, most = wide == 3 ? n : this.vertices; i < move.count; i++) if (<i32>move.which[i] >= most) return false;
+             if (wide == 3) this.letterMoves.push(move); else this.meshMoves.push(move);
+         }
+ 
          this.meshBuffer = new GPUBuffer(BufferUsage.vertex, <u32>(size * 4), this.meshLive.buffer);
          this.shadeBuffer = new GPUBuffer(BufferUsage.vertex, <u32>(this.vertices * 16), shade.buffer, true);
          this.indexBuffer = new GPUBuffer(BufferUsage.index, <u32>(this.indices * 4), index.buffer, true);
@@ -1780,12 +2412,32 @@ diff -ru a/parts/stage.as b/parts/stage.as
 +        this.sheetTex = this.texture(256, deep + tall + rows * 3, TextureFormat.rgba32float, false);
 +        boneRegion.width = 256;
 +        boneRegion.height = <u32>(deep + tall + rows * 3);
++        let curved = (RIM * OPENINGS + FOLDED + LIPPED + 255) >> 8;
++        this.curves = new Float32Array(curved * 1024);
++        this.gathering();
++        this.levelling();
++        this.crowning(filled, (deep + tall + rows * 2) * 1024);
++        boneRegion.y = 0; boneRegion.height = <u32>(deep + tall + rows * 3);
 +        this.sheetTex!.upload(boneRegion, filled.buffer);
-+        boneRegion.height = <u32>deep;
++        boneRegion.y = <u32>(deep - curved); boneRegion.height = <u32>curved;
          this.ubo = new GPUBuffer(BufferUsage.uniform, <u32>(UBO_FLOATS * 4));
          this.linear = new GPUSampler(Filter.linear, Filter.linear, Filter.linear, WrapMode.clampToEdge, WrapMode.clampToEdge);
          this.atlas = context.image("atlas");
-@@ -321,9 +421,9 @@
+@@ -316,14 +519,23 @@
+             this.velView.push(v.view());
+         }
+ 
++        this.oneTex = this.texture(TEX, rows, f32x4, true);
++        this.twoTex = this.texture(TEX, rows, f32x4, true);
++        let one = new GPUColorAttachment(), two = new GPUColorAttachment();
++        one.view = this.oneTex!.view(); two.view = this.twoTex!.view();
++        this.writeTo.color = [one, two];
++        let quad = new Uint16Array(6);
++        quad[1] = 1; quad[2] = 2; quad[4] = 2; quad[5] = 3;
++        this.quadBuffer = new GPUBuffer(BufferUsage.index, 12, quad.buffer, true);
++
+         let canvas = context.gpuCanvas(<u32>this.width, <u32>this.height);
+         if (canvas == null) return false;
          this.canvas = canvas;
  
          let glyphLayout = new GPUVertexBufferLayout();
@@ -1797,39 +2449,114 @@ diff -ru a/parts/stage.as b/parts/stage.as
          let meshLayout = new GPUVertexBufferLayout();
          meshLayout.stride = 24;
          meshLayout.attributes = [new GPUVertexAttribute(VertexFormat.float3, 0, 0), new GPUVertexAttribute(VertexFormat.float3, 1, 12)];
-@@ -334,7 +434,8 @@
+@@ -333,10 +545,15 @@
+         shadeLayout.attributes = [new GPUVertexAttribute(VertexFormat.float4, 2, 0)];
  
          this.simPipe = this.pipe(sim, "vsSim", "fsSim", f32x4, 0, 0, []);
++        this.writePipe = this.pipe(glyphs, "vsWrite", "fsWrite", f32x4, 0, 0, []);
          this.glyphPipe = this.pipe(glyphs, "vsGlyph", "fsGlyph", HDR, 1, 1, [glyphLayout]);
 -        this.bodyPipe = this.pipe(body, "vsBody", "fsBody", HDR, 1, 2, [meshLayout, shadeLayout]);
 +        this.bodyPipe = this.pipe(body, "vsBody", "fsHidden", HDR, 1, 2, [meshLayout, shadeLayout]);
 +        this.depthPipe = this.pipe(body, "vsBody", "fsDepth", HDR, 1, 2, [meshLayout, shadeLayout]);
++        this.dimPipe = this.pipe(body, "vsBody", "fsDim", HDR, 1, 1, [meshLayout, shadeLayout]);
++        this.farPipe = this.pipe(body, "vsBody", "fsFar", HDR, 1, 2, [meshLayout, shadeLayout]);
          this.eyePipe = this.pipe(body, "vsEye", "fsEye", HDR, 1, 2, []);
          this.boltPipe = this.pipe(body, "vsBolt", "fsBolt", HDR, 2, 1, []);
++        this.skyPipe = this.pipe(post, "vsPost", "fsSky", HDR, 0, 0, []);
          this.downPipe = this.pipe(post, "vsPost", "fsDown", HDR, 0, 0, []);
-@@ -377,11 +478,12 @@
+         this.upPipe = this.pipe(post, "vsPost", "fsUp", HDR, 2, 0, []);
+         this.gradePipe = this.pipe(post, "vsPost", "fsGrade", <TextureFormat>canvas.format, 0, 0, []);
+@@ -372,18 +589,28 @@
+         let linear = this.linear!;
+         this.simGroups = [];
+         this.glyphGroups = [];
++        this.writeGroups = [];
+         for (let k = 0; k < 2; k++) {
+             this.simGroups.push(new GPUBindGroup(this.simPipe!.getBindGroupLayout(0), [frame], [
                  new GPUBindGroupTexture(1, this.anchorTex!.view()), new GPUBindGroupTexture(2, this.normalTex!.view()),
                  new GPUBindGroupTexture(3, this.posView[k]), new GPUBindGroupTexture(4, this.velView[k]),
                  new GPUBindGroupTexture(5, this.rowTex!.view()), new GPUBindGroupTexture(6, this.glyphTex!.view()),
 +                new GPUBindGroupTexture(7, this.sheetTex!.view()),
              ]));
-             this.glyphGroups.push(new GPUBindGroup(this.glyphPipe!.getBindGroupLayout(0), [frame], [
+-            this.glyphGroups.push(new GPUBindGroup(this.glyphPipe!.getBindGroupLayout(0), [frame], [
++            this.writeGroups.push(new GPUBindGroup(this.writePipe!.getBindGroupLayout(0), [frame], [
                  new GPUBindGroupTexture(1, this.anchorTex!.view()), new GPUBindGroupTexture(2, this.normalTex!.view()),
                  new GPUBindGroupTexture(3, this.posView[k]), new GPUBindGroupTexture(4, this.velView[k]),
 -                new GPUBindGroupTexture(5, atlasView),
-+                new GPUBindGroupTexture(5, atlasView), new GPUBindGroupTexture(7, this.sheetTex!.view()),
-             ], [new GPUBindGroupSampler(6, linear)]));
+-            ], [new GPUBindGroupSampler(6, linear)]));
++                new GPUBindGroupTexture(7, this.sheetTex!.view()),
++            ]));
          }
++        this.glyphGroups.push(new GPUBindGroup(this.glyphPipe!.getBindGroupLayout(0), [frame], [
++            new GPUBindGroupTexture(3, this.oneTex!.view()), new GPUBindGroupTexture(4, this.twoTex!.view()),
++            new GPUBindGroupTexture(5, atlasView), new GPUBindGroupTexture(7, this.sheetTex!.view()),
++        ], [new GPUBindGroupSampler(6, linear)]));
++        this.skyView = this.texture(max(<i32>this.width / 4, 1), max(<i32>this.height / 4, 1), HDR, true).view();
++        this.skyGroup = new GPUBindGroup(this.skyPipe!.getBindGroupLayout(0), [frame]);
++        this.farGroup = new GPUBindGroup(this.farPipe!.getBindGroupLayout(0), [frame]);
++        this.dimGroup = new GPUBindGroup(this.dimPipe!.getBindGroupLayout(0), [frame]);
          this.bodyGroup = new GPUBindGroup(this.bodyPipe!.getBindGroupLayout(0), [frame]);
-@@ -435,8 +537,304 @@
+         this.eyeGroup = new GPUBindGroup(this.eyePipe!.getBindGroupLayout(0), [frame]);
+         this.boltGroup = new GPUBindGroup(this.boltPipe!.getBindGroupLayout(0), [frame]);
+@@ -395,16 +622,32 @@
+             this.upGroups.push(new GPUBindGroup(this.upPipe!.getBindGroupLayout(0), [], [new GPUBindGroupTexture(1, this.glowViews[i])], [new GPUBindGroupSampler(3, linear)]));
+         }
+         this.gradeGroup = new GPUBindGroup(this.gradePipe!.getBindGroupLayout(0), [frame],
+-            [new GPUBindGroupTexture(1, this.hdrView!), new GPUBindGroupTexture(2, this.glowViews[0])], [new GPUBindGroupSampler(3, linear)]);
++            [new GPUBindGroupTexture(1, this.hdrView!), new GPUBindGroupTexture(2, this.glowViews[0]), new GPUBindGroupTexture(4, this.skyView!)], [new GPUBindGroupSampler(3, linear)]);
++        this.sceneTo = this.aim(this.hdrView, LoadOp.clear, true);
++        this.skyTo = this.aim(this.skyView, LoadOp.clear, false);
++        this.gradeTo = this.aim(null, LoadOp.clear, false);
++        this.downTo = []; this.upTo = []; this.simTo = [];
++        for (let i = 0; i < LEVELS; i++) { this.downTo.push(this.aim(this.glowViews[i], LoadOp.clear, false)); this.upTo.push(this.aim(this.glowViews[i], LoadOp.load, false)); }
++        for (let k = 0; k < 2; k++) {
++            let a = new GPUColorAttachment(), b = new GPUColorAttachment(), desc = new GPUPassDesc();
++            a.view = this.posView[k]; b.view = this.velView[k];
++            desc.color = [a, b];
++            this.simTo.push(desc);
++        }
+         this.ready = true;
+         return true;
+     }
+ 
+     override advance(seconds: f64): bool {
++        // STEADY: after a longer stop than this she goes on from where she was.
++        seconds = Math.min(seconds, 0.25);
+         let dt = <f32>seconds;
+-        this.clock += dt;
++        if (this.time < 0) { this.time = this.clock; this.run = this.drift; }
++        this.time += seconds;
++        this.run += seconds * this.driftSpeed;
++        this.clock = <f32>this.time;
++        this.drift = <f32>this.run;
+         this.due += dt;
+-        this.drift += dt * this.driftSpeed;
+         this.direct(dt);
+         this.blend();
+         return true;
+@@ -424,7 +667,7 @@
+     backdrop(renderer: Renderer): void {}
+ 
+     /** The face as it is now: rest plus each muscle's pull. */
+-    blend(): void {
++    pose(): void {
+         let live = this.live;
+         live.set(this.rest);
+         let mesh = this.meshLive;
+@@ -435,11 +678,625 @@
              this.letterMoves[s].add(live, weight, 4, 3);
              this.meshMoves[s].add(mesh, weight, 6, 6);
          }
--        this.anchorTex!.upload(region, live.buffer);
-         this.meshBuffer!.update(0, mesh.buffer);
-+        // The corners every splat hangs from: the skin's, then the eyes', which turn.
 +        let b = this.bonesNow;
-+        for (let i = 0; i < this.vertices; i++) for (let k = 0; k < 3; k++) b[i * 4 + k] = mesh[i * 6 + k];
++        for (let p = mesh.dataStart, q = b.dataStart, end = p + <usize>this.vertices * 24; p < end; p += 24, q += 16) {
++            store<f32>(q, load<f32>(p)); store<f32>(q, load<f32>(p, 4), 4); store<f32>(q, load<f32>(p, 8), 8);
++        }
++    }
++    blend(): void {
++        this.pose();
++        // The corners every splat hangs from: the skin's, then the eyes', which turn.
++        let live = this.live, b = this.bonesNow;
++        this.meshBuffer!.update(0, this.meshLive.buffer);
 +        let u = this.u;
 +        let cy = Mathf.cos(-u[GAZE]), sy = Mathf.sin(-u[GAZE]), cx = Mathf.cos(u[GAZE + 1]), sx = Mathf.sin(u[GAZE + 1]);
 +        let r = this.eyesRest;
@@ -1845,9 +2572,18 @@ diff -ru a/parts/stage.as b/parts/stage.as
 +        }
 +        this.openings();   // EYES
 +        this.follow();     // LIDS
-+        this.anchorTex!.upload(region, live.buffer);
 +        this.lipLines();   // LIPS
-+        this.sheetTex!.upload(boneRegion, b.buffer);
++        this.gather(false);
++        this.seenFrom();
++        this.rowNow(this.noseRows.length / 2 - 1);
++        this.noseWas.set(this.noseY);
++        this.crowned();
++        this.level();
+         this.anchorTex!.upload(region, live.buffer);
+-        this.meshBuffer!.update(0, mesh.buffer);
++        // SPEED: only the curves are asked for by the shaders, and they are at the end.
++        memory.copy(this.curves.dataStart, b.dataStart + <usize>(b.length - this.curves.length) * 4, <usize>this.curves.length * 4);
++        this.sheetTex!.upload(boneRegion, this.curves.buffer);
 +        // How far apart her lips are, against how they rest: her teeth wait for it.
 +        let up_ = <i32>this.lips[5] * 4, lo_ = <i32>this.lips[6] * 4;
 +        u[LIDS + 2] = (live[up_ + 1] - live[lo_ + 1]) / Mathf.max(this.rest[up_ + 1] - this.rest[lo_ + 1], 0.001);
@@ -1860,6 +2596,14 @@ diff -ru a/parts/stage.as b/parts/stage.as
 +        this.sort();
 +    }
 +
++
++    /** SPEED: whether she is all herself, with no weather in her and none about to be. */
++    whole(): bool {
++        let u = this.u;
++        return u[GATE + 1] >= 1 && u[GATE + 2] >= 1 && Mathf.abs(u[GATE] - RISE) > 0.5 && u[WARP] == 0 && u[WARP + 1] == 0 && u[FORCE] == 0 && u[FORCE + 1] == 0 && u[FORCE + 2] == 0 && u[FORCE + 3] == 0;
++    }
++    /** And has been for so long that every letter is in its place. Then there is no weather to work out. */
++    asleep(): bool { return this.held > 0.8 && this.whole(); }
 +
 +    // ---- EYES ----
 +    /** The opening of each eye as it is now: the lowest edge of the skin above
@@ -1951,7 +2695,8 @@ diff -ru a/parts/stage.as b/parts/stage.as
 +        let b = this.bonesNow, f = this.lids, u = this.u, live = this.live, c = EYE_L + eye * 4;
 +        // How much of the finer writing is out from under the crease, as in the middle of the eye.
 +        let m = (this.rimAt + eye * RIM + RIM / 2) * 4, high = Mathf.max(b[m], b[m + 2]);
-+        let out = Mathf.min(1, Mathf.max(0, (b[at + COLS / 2 * 4] - high - 0.0046) / 0.0255));
++        // EYES3: how high that stands there, which is what a line has to be clear of: as in foldPoint in letters.wgsl.
++        let lines = Mathf.min(0.0192, Mathf.max(0.0012, b[at + COLS / 2 * 4] - high - 0.0080));
 +        for (let i = 0; i < f.length; i += 5) {
 +            let o = <i32>f[i] * 4, x = live[o];
 +            if ((x > 0) != (eye == 1)) continue;
@@ -1962,9 +2707,15 @@ diff -ru a/parts/stage.as b/parts/stage.as
 +            live[o + 1] += f[i + 1];
 +            let off = live[o + 1] - y, g = f[i + 3];
 +            live[o + 2] += f[i + 4];
-+            live[o + 3] = this.rest[o + 3] * (1 - g * (1 - Mathf.min(1, Mathf.max(0, (off - Mathf.max(f[i + 2] * out + Mathf.max(high - y, 0) * 0.3, 0.0050)) / 0.0015 + 1))));
++            let away = Mathf.abs(x - u[c] - (eye == 1 ? <f32>0.0059 : -0.0059)) / 0.0493, near = Mathf.min(1, Mathf.max(0, (away - 0.80) / 0.24));
++            near = Mathf.max(near * near * (3 - 2 * near), this.ease01((this.weights[16 + eye] - 0.8) / 0.2));   // shut, all of each is there: the finer lines stop below them
++            let leaf = Mathf.max(0.0012 + (lines - 0.0012) * (0.1 + 0.9 * Mathf.min(1, Mathf.max(0.68, f[i + 2] / 0.0255))) + Mathf.max(high - y, 0) * 0.45 + 0.0030, 0.0050);
++            leaf += 0.0026 * this.ease01((lines - 0.0160) / 0.0026);   // with all of them out, the top one is as tall as this line
++            leaf += (0.0050 - leaf) * near;
++            live[o + 3] = this.rest[o + 3] * (1 - g * (1 - Mathf.min(1, Mathf.max(0, (off - leaf) / 0.0015 + 1))));
 +        }
 +    }
++    ease01(x: f32): f32 { let k = Mathf.min(1, Mathf.max(0, x)); return k * k * (3 - 2 * k); }
 +    seatAt(i: i32, m: i32): f32 {
 +        let f = this.folds, live = this.live, g = f[i + 3];
 +        return live[<i32>f[i] * 4 + m] * (1 - g) + live[<i32>f[i + 1] * 4 + m] * g;
@@ -1983,7 +2734,7 @@ diff -ru a/parts/stage.as b/parts/stage.as
 +        let left: f32 = 0, right: f32 = 0;
 +        for (let lip = 0; lip < 2; lip++) {
 +            let first = lip * LIP_COLS * LIP_DEEP * 5;
-+            if (lip == 0) { left = this.lipTie(ties, first, 0); right = this.lipTie(ties, first + (LIP_COLS - 1) * LIP_DEEP * 5, 0); }
++            if (lip == 0) { left = this.lipTie(ties, first + LIP_OUT * 5, 0); right = this.lipTie(ties, first + (LIP_COLS - 1) * LIP_DEEP * 5 + LIP_OUT * 5, 0); }
 +            // Her skin slides sideways too: asked again at even steps from corner to corner.
 +            for (let j = 0; j < LIP_DEEP; j++) {
 +                let c = 0, stride = LIP_DEEP * 5, from = first + j * 5, o = lip * LIP_AT * LIP_DEEP * 2;
@@ -1995,7 +2746,7 @@ diff -ru a/parts/stage.as b/parts/stage.as
 +                    for (let m = 0; m < 2; m++) { let v = this.lipTie(ties, p, m + 1); net[o + (j * LIP_AT + k) * 2 + m] = v + (this.lipTie(ties, p + stride, m + 1) - v) * t; }
 +                }
 +                // The skin is made of flat pieces; a lip is not.
-+                for (let pass = 0; pass < 2; pass++) for (let m = 0; m < 2; m++) {
++                for (let pass = 0; pass < (lip == 0 ? 2 : 9); pass++) for (let m = 0; m < 2; m++) {
 +                    let at = o + j * LIP_AT * 2 + m, was = net[at];
 +                    for (let k = 1; k < LIP_AT - 1; k++) { let now = net[at + k * 2]; net[at + k * 2] = (was + now * 2 + net[at + k * 2 + 2]) * 0.25; was = now; }
 +                }
@@ -2006,12 +2757,16 @@ diff -ru a/parts/stage.as b/parts/stage.as
 +            for (let k = 0; k < LIP_AT; k++) {
 +                // How far each of them reaches: where they would lie over each other they meet half way.
 +                let mine: f32 = -9, theirs: f32 = -9;
-+                for (let j = 0; j < LIP_DEEP; j++) { mine = Mathf.max(mine, way * net[o + (j * LIP_AT + k) * 2]); theirs = Mathf.max(theirs, -way * net[other + (j * LIP_AT + k) * 2]); }
++                for (let j = LIP_OUT; j < LIP_DEEP; j++) { mine = Mathf.max(mine, way * net[o + (j * LIP_AT + k) * 2]); theirs = Mathf.max(theirs, -way * net[other + (j * LIP_AT + k) * 2]); }
 +                let meet = mine + theirs > 0 ? (mine - theirs) * 0.5 : <f32>9;
 +                // Where a lip runs down steeply its lines are as far apart as anywhere, measured across them.
-+                let i = min(max(k, 2), LIP_AT - 3), rise = (net[o + i * 2 + 4] - net[o + i * 2 - 4]) / ((right - left) * 4 / <f32>(LIP_AT - 1)), flat: f32 = 1 / Mathf.sqrt(1 + rise * rise);
-+                let l: f32 = 0, to: f32 = 0; long[k] = 0;
-+                for (let j = 1; j < LIP_DEEP; j++) {
++                let edge = o + LIP_OUT * LIP_AT * 2, i = min(max(k, 2), LIP_AT - 3), rise = (net[edge + i * 2 + 4] - net[edge + i * 2 - 4]) / ((right - left) * 4 / <f32>(LIP_AT - 1)), flat: f32 = 1 / Mathf.sqrt(1 + rise * rise);
++                let l: f32 = 0, to: f32 = 0; long[LIP_OUT * LIP_AT + k] = 0;
++                for (let j = LIP_OUT; j > 0; j--) {   // and out over her skin, below 0
++                    let p = o + (j * LIP_AT + k) * 2, q = p - LIP_AT * 2, dy = net[p] - net[q], dz = net[p + 1] - net[q + 1];
++                    long[(j - 1) * LIP_AT + k] = long[j * LIP_AT + k] - Mathf.max(Mathf.sqrt(dy * dy + 0.35 * dz * dz) * flat, 1e-4);
++                }
++                for (let j = LIP_OUT + 1; j < LIP_DEEP; j++) {
 +                    let p = o + ((j - 1) * LIP_AT + k) * 2, q = p + LIP_AT * 2;
 +                    let dy = (net[q] - net[p]) * way, dz = net[q + 1] - net[p + 1], d = Mathf.sqrt(dy * dy + 0.35 * dz * dz);
 +                    // What has rolled in out of sight does not count, nor what lies behind the other lip.
@@ -2023,11 +2778,18 @@ diff -ru a/parts/stage.as b/parts/stage.as
 +                seen[k] = to;
 +            }
 +            smooth_(seen, 0, LIP_AT, 3);
-+            let has = LIP_HAS[lip], pitch = LIP_AT;
++            let has = LIP_HAS[lip], pitch = LIP_AT, sides = o + LIP_OUT * LIP_AT * 2;
 +            for (let k = 0; k < LIP_AT; k++) seen[pitch + k] = Mathf.min(1.14, Mathf.max(0.80, seen[k] / (has * LIP_GAP))) * LIP_GAP;
 +            smooth_(seen, pitch, LIP_AT, 4);
++            // Towards the corners, and where a lip runs steeply, there are fewer, a little larger and further apart, or they would crowd there.
++            for (let k = 0; k < LIP_AT; k++) {
++                seen[pitch * 2 + k] = seen[pitch + k];
++                let i = min(max(k, 3), LIP_AT - 4), rise = Mathf.abs(net[sides + i * 2 + 6] - net[sides + i * 2 - 6]) / ((right - left) * 6 / <f32>(LIP_AT - 1));
++                seen[pitch + k] *= 1 + 0.40 * Mathf.max(ramp_(0.52, 0.86, Mathf.abs(<f32>k / <f32>(LIP_AT - 1) * 2 - 1)), ramp_(0.70, 1.20, rise));
++            }
++            smooth_(seen, pitch, LIP_AT, 4);
 +            let at = base + lip * LIP_AT * (1 + 2 * LIP_LINES) * 4;
-+            for (let k = 0; k < LIP_AT; k++) { let c = at + k * 4; b[c] = net[o + k * 2]; b[c + 1] = net[o + k * 2 + 1]; b[c + 2] = left; b[c + 3] = right; }
++            for (let k = 0; k < LIP_AT; k++) { let c = at + k * 4; let e = o + (LIP_OUT * LIP_AT + k) * 2; b[c] = net[e]; b[c + 1] = net[e + 1]; b[c + 2] = left; b[c + 3] = right; }
 +            for (let n = 0; n < LIP_LINES; n++) {
 +                let line = at + (1 + n) * LIP_AT * 4, lie = line + LIP_LINES * LIP_AT * 4, whole: f32 = 1;
 +                for (let k = 0; k < LIP_AT; k++) {
@@ -2057,7 +2819,7 @@ diff -ru a/parts/stage.as b/parts/stage.as
 +                    let t = Mathf.min(1, Mathf.max(0, (l - run[j]) / (run[j + 1] - run[j]))), p = j * 6, q = p + 6, c = line + k * 4, w = lie + k * 4;
 +                    b[c] = left + (<f32>j + t) * dx;
 +                    for (let m = 0; m < 2; m++) b[c + 1 + m] = way_[p + m] + (way_[q + m] - way_[p + m]) * t;
-+                    b[c + 3] = seen[pitch + j] + (seen[pitch + j + 1] - seen[pitch + j]) * t;
++                    b[c + 3] = 0.6 * (seen[pitch * 2 + j] + (seen[pitch * 2 + j + 1] - seen[pitch * 2 + j]) * t) + 0.4 * (seen[pitch + j] + (seen[pitch + j + 1] - seen[pitch + j]) * t);
 +                    for (let m = 0; m < 3; m++) b[w + m] = way_[p + 2 + m] + (way_[q + 2 + m] - way_[p + 2 + m]) * t;
 +                    // A line is there from side to side or it is not there.
 +                    b[w + 3] = l < run[0] || l > run[LIP_AT - 1] ? 0 : (way_[p + 5] + (way_[q + 5] - way_[p + 5]) * t) * whole;
@@ -2069,10 +2831,268 @@ diff -ru a/parts/stage.as b/parts/stage.as
 +        let b = this.bonesNow, g = f[i + 3], h = f[i + 4];
 +        return b[<i32>f[i] * 4 + m] * (1 - g - h) + b[<i32>f[i + 1] * 4 + m] * g + b[<i32>f[i + 2] * 4 + m] * h;
 +    }
++    /** The lines of her skin about her mouth, from under her nose to her chin, go with her lips. Tied to her skin alone they
++        were folded together above a lip that rises, and had to be switched off there. How they are shared out was laid
++        down once, between each lip and the first line that keeps still (`plan`, taken from the face even.py lays them on);
++        whatever her lips do since, they are shared out alike, and slide along her skin to where that is. */
++    gather(plan: bool): void {
++        let b = this.bonesNow, live = this.live, rows = this.mouthRows, n = rows.length / 3, y = this.mouthY, z = this.mouthZ, by = this.mouthBy, f = this.mouthPlan;
++        let base = (this.rimAt - FOLDED - LIPPED) * 4, left = b[base + 2], right = b[base + 3], mid = (left + right) * 0.5, half = (right - left) * 0.5;
++        for (let r = 0; r < n; r++) {
++            let i = rows[r * 3] * 4, last = i + (rows[r * 3 + 1] - 2) * 4, o = r * MOUTH_AT;
++            for (let j = 0; j < MOUTH_AT; j++) {
++                let v = (<f32>j / <f32>(MOUTH_AT - 1) * 2 - 1) * MOUTH_WIDE, a = Mathf.abs(v), x = mid + (a <= 1 ? v * half : (v > 0 ? 1 : -1) * (half + (a - 1) * MOUTH_HALF));
++                while (i < last && unchecked(live[i + 4]) < x) i += 4;
++                let t = unchecked(Mathf.min(1.5, Mathf.max(-0.5, (x - live[i]) / Mathf.max(live[i + 4] - live[i], 1e-6))));
++                unchecked(y[o + j] = live[i + 1] + (live[i + 5] - live[i + 1]) * t); unchecked(z[o + j] = live[i + 2] + (live[i + 6] - live[i + 2]) * t);
++            }
++        }
++        let other = base + LIP_AT * (1 + 2 * LIP_LINES) * 4;
++        for (let r = 0; r < n; r++) {
++            let upper = rows[r * 3 + 2] > 0, o = r * MOUTH_AT, still = (upper ? n - 1 : 0) * MOUTH_AT, lip = upper ? base : other;
++            for (let j = 0; j < MOUTH_AT; j++) {
++                let v = (<f32>j / <f32>(MOUTH_AT - 1) * 2 - 1) * MOUTH_WIDE, a = Mathf.abs(v), k = Mathf.min(<f32>LIP_AT - 1.001, (Mathf.min(1, Mathf.max(-1, v)) * 0.5 + 0.5) * <f32>(LIP_AT - 1)), i = <i32>k;
++                let edge = unchecked(b[lip + i * 4] + (b[lip + i * 4 + 4] - b[lip + i * 4]) * (k - <f32>i)), long = unchecked(y[still + j]) - edge;
++                if (plan) { f[o + j] = (y[o + j] - edge) / long; continue; }
++                unchecked(by[o + j] = ramp_(MOUTH_WIDE - 0.1, 1.05, a) * (edge + f[o + j] * long - y[o + j]));
++            }
++            if (!plan) smooth_(by, o, MOUTH_AT, 3);
++        }
++        if (plan) return;
++        // Along her skin, not through it.
++        let to = this.mouthTo;
++        for (let r = 1; r < n - 1; r++) for (let j = 0; j < MOUTH_AT; j++) {
++            let o = r * MOUTH_AT + j, at = y[o] + by[o], k = o;
++            if (by[o] > 0) { while (k < (n - 2) * MOUTH_AT && y[k + MOUTH_AT] < at) k += MOUTH_AT; } else { k -= MOUTH_AT; while (k >= MOUTH_AT && y[k] > at) k -= MOUTH_AT; }
++            let t = Mathf.min(1, Mathf.max(0, (at - y[k]) / Mathf.max(y[k + MOUTH_AT] - y[k], 1e-6)));
++            to[o] = z[k] + (z[k + MOUTH_AT] - z[k]) * t - z[o];
++        }
++        for (let r = 1; r < n - 1; r++) {
++            let o = r * MOUTH_AT; smooth_(to, o, MOUTH_AT, 2);
++            for (let i = rows[r * 3] * 4, end = i + rows[r * 3 + 1] * 4; i < end; i += 4) {
++                let x = unchecked(live[i]) - mid, a = Mathf.abs(x), v = a <= half ? a / half : 1 + (a - half) / MOUTH_HALF;
++                if (v >= MOUTH_WIDE) continue;
++                let k = ((x > 0 ? v : -v) / MOUTH_WIDE * 0.5 + 0.5) * <f32>(MOUTH_AT - 1), j = min(<i32>k, MOUTH_AT - 2), t = k - <f32>j;
++                unchecked(live[i + 1] += by[o + j] + (by[o + j + 1] - by[o + j]) * t);
++                unchecked(live[i + 2] += to[o + j] + (to[o + j + 1] - to[o + j]) * t);
++            }
++        }
++    }
++    /** Which lines those are, and how they are shared out on the face even.py laid them on (its `w`). */
++    gathering(): void {
++        let rest = this.rest, lines = this.lineOf, found: Array<i32> = [], part = <i32>this.lips[5];
++        for (let l = 0; l < lines.length; l += 3) {
++            let first = <i32>lines[l], n = <i32>lines[l + 1], from = -1, count = 0, mid = -1;
++            for (let i = first; i < first + n; i++) {
++                if (rest[i * 4 + 2] < 0.10 || Mathf.abs(rest[i * 4]) > 0.185) { if (from >= 0) break; continue; }
++                if (from < 0) from = i;
++                count++; if (rest[i * 4] < 0) mid = i;
++            }
++            if (mid < 0 || rest[mid * 4 + 1] < -0.105 || rest[mid * 4 + 1] > 0.072) continue;
++            found.push(from); found.push(count); found.push(part < first + n ? 1 : 0);
++        }
++        this.mouthRows = found;
++        let n = found.length / 3 * MOUTH_AT;
++        this.mouthY = new Float32Array(n); this.mouthZ = new Float32Array(n); this.mouthBy = new Float32Array(n); this.mouthTo = new Float32Array(n); this.mouthPlan = new Float32Array(n);
++        this.weights.fill(0);
++        this.weights[6] = this.weights[7] = 0.58; this.weights[25] = this.weights[26] = 0.44;
++        this.pose(); this.lipLines(); this.gather(true);
++        this.weights.fill(0);
++    }
 +    // ---- end of LIPS ----
++    /** Where the camera is, as her head has it. */
++    seenFrom(): void {
++        let u = this.u, at = u[GATE + 3] > 0.5 ? PLACE_B : PLACE_A;
++        let lx = (u[CAMERA] - u[at]) / u[at + 3], ly = (u[CAMERA + 1] - u[at + 1]) / u[at + 3] + 0.2 - 0.0014 * u[HEAD + 3], lz = (u[CAMERA + 2] - u[at + 2]) / u[at + 3] + 0.04 - 0.0021 * u[HEAD + 3];
++        let c = Mathf.cos(u[HEAD]), s = Mathf.sin(u[HEAD]), x = c * lx - s * lz, z = s * lx + c * lz;
++        c = Mathf.cos(u[HEAD + 1]); s = Mathf.sin(u[HEAD + 1]);
++        let y = c * ly + s * z; z = c * z - s * ly;
++        c = Mathf.cos(u[HEAD + 2]); s = Mathf.sin(u[HEAD + 2]);
++        this.viewX = c * x + s * y; this.viewY = c * y - s * x - 0.2; this.viewZ = z - 0.04;
++    }
++    // ---- CROWN ----
++    /** Seen from in front her head turns away over the top, and lines laid at even heights would run together there. So they
++        are laid further apart along her skin the more it turns away: from her brow up each line stands CROWN_ROOM of a full
++        space or more from the one below it, as she is seen, and those there is no room for go over behind. As she nods
++        they glide over her head. None is ever switched on or off, but for the last few, at the very top. */
++    crowned(): void {
++        let told = this.crownShare, grid = this.crownGrid, at = this.crownAt, n = this.crownRows.length / 2, ex = this.viewX, ey = this.viewY, ez = this.viewZ, skin = this.live, near = this.crownNear, part = this.crownPart;
++        // The skin as it stands now: raised brows push the lines above them together.
++        for (let o = 0, all = part.length, g = grid.dataStart, l = skin.dataStart; o < all; o++, g += 24) {
++            let a = l + <usize>near[o * 2] * 16, b = l + <usize>near[o * 2 + 1] * 16, k = part[o];
++            for (let m: usize = 0; m < 12; m += 4) { let v = load<f32>(a + m); store<f32>(g + m, v + (load<f32>(b + m) - v) * k); }
++        }
++        this.lifted();
++        for (let c = 0; c < CROWN_AT; c++) {
++            let push = this.crownPush[c], t = push, top = <f32>(n - 1);
++            for (let r = 0; r < n; r++) {
++                at[r * CROWN_AT + c] = t - push; told[r * CROWN_AT + c] = push;
++                let step: f32 = 1, least: f32 = 1, room = ramp_(-3, 1, <f32>r);
++                for (let pass = 0; pass < 2; pass++) {
++                    let u = Mathf.min(t + step * 0.5, top - 1.001), i = <i32>u, g = grid.dataStart + <usize>((i * CROWN_AT + c) * 6) * 4, h = g + CROWN_AT * 24, k = u - <f32>i;
++                    let x = load<f32>(g), y = load<f32>(g, 4), z = load<f32>(g, 8), dx = load<f32>(h) - x, dy = load<f32>(h, 4) - y, dz = load<f32>(h, 8) - z;
++                    let lx = ex - x - dx * k, ly = ey - y - dy * k, lz = ez - z - dz * k, l: f32 = 1 / Mathf.sqrt(lx * lx + ly * ly + lz * lz); lx *= l; ly *= l; lz *= l;
++                    let faces = lx * (load<f32>(g, 12) + (load<f32>(h, 12) - load<f32>(g, 12)) * k) + ly * (load<f32>(g, 16) + (load<f32>(h, 16) - load<f32>(g, 16)) * k) + lz * (load<f32>(g, 20) + (load<f32>(h, 20) - load<f32>(g, 20)) * k);
++                    if (faces <= -0.15) { step = 1; break; }   // round the back nothing need move
++                    let up = Mathf.sqrt(Mathf.max(1 - ly * ly, 0.01)), seen = (dy * (1 - ly * ly) - dx * lx * ly - dz * lz * ly) / (up * CROWN_GAP);
++                    step = 1 + room * (Mathf.min(3, Mathf.max(1, CROWN_ROOM / Mathf.max(seen, 0.05))) - 1) * ramp_(-0.15, 0.15, faces);
++                    least = Mathf.min(step, CROWN_LEAST / Mathf.max(seen, 0.05));
++                }
++                // What her brows push up is taken up again by the lines above, as far as they have room to give.
++                let give = Mathf.min(push, Mathf.min(0.03 + 0.16 * push, step - least)); push -= give;
++                t += step - give;
++            }
++        }
++        for (let r = 1; r < 2 * n; r++) {
++            let own = r < n, o = (own ? at.dataStart + <usize>(r * CROWN_AT) * 4 : told.dataStart + <usize>((r - n) * CROWN_AT) * 4), end = o + <usize>(CROWN_AT - 1) * 4;
++            if (!own) { let any: f32 = 0; for (let p = o; p <= end; p += 4) any += load<f32>(p); if (any == 0) continue; }
++            for (let pass = 0; pass < (own ? min(20, 2 + 2 * r) : 3); pass++) {
++                let first = load<f32>(o), was = load<f32>(end), now = first;
++                for (let p = o; p < end; p += 4) { let next = load<f32>(p, 4); store<f32>(p, (was + now * 2 + next) * 0.25); was = now; now = next; }
++                store<f32>(end, (was + now * 2 + first) * 0.25);
++            }
++        }
++        // How far each place goes, and how it turns to face, worked out once for each; a letter goes with the two beside it.
++        let by = this.crownBy, last = <f32>n - 1.001;
++        for (let r = 0; r < n; r++) for (let c = 0; c < CROWN_AT; c++) {
++            let o = r * CROWN_AT + c, t = at[o] + told[o], k = Mathf.min(t, last), j = <i32>k; k -= <f32>j;
++            let g = grid.dataStart + <usize>((j * CROWN_AT + c) * 24), h = grid.dataStart + <usize>(o * 24), q = by.dataStart + <usize>(o * 32);
++            for (let m = 0; m < 6; m++, g += 4, h += 4, q += 4) { let a = load<f32>(g); store<f32>(q, a + (load<f32>(g + CROWN_AT * 24) - a) * k - load<f32>(h)); }
++            store<f32>(q, last - t);
++        }
++        let rows = this.crownRows, from = rows[0], col = this.crownCol.dataStart, live = this.live.dataStart, was = this.crownWas.dataStart, faces = this.crownFaces.dataStart, facing = this.facing.dataStart;
++        let on = <usize>(from - from / TEX * TEX) * 16;
++        for (let r = 0; r < n; r++) {
++            let row = by.dataStart + <usize>(r * CROWN_AT * 32);
++            for (let i = rows[r * 2], end = i + rows[r * 2 + 1]; i < end; i++) {
++                let e = <usize>(i - from), c = load<f32>(col + e * 4), a = <i32>c, p = row + <usize>(a * 32), q = a + 1 == CROWN_AT ? row : p + 32; c -= <f32>a;
++                let l = live + <usize>i * 16, w = was + e * 16, v = faces + on + e * 16, f = facing + <usize>i * 16;
++                for (let m: usize = 0; m < 12; m += 4) {
++                    let g = load<f32>(p + m), h = load<f32>(p + m, 12);
++                    store<f32>(l + m, load<f32>(l + m) + g + (load<f32>(q + m) - g) * c);
++                    h = load<f32>(w + m) + h + (load<f32>(q + m, 12) - h) * c; store<f32>(v + m, h); store<f32>(f + m, h);
++                }
++                let left = load<f32>(p, 24); left += (load<f32>(q, 24) - left) * c;
++                if (left < 1) store<f32>(l, load<f32>(l, 12) * Mathf.max(0, left), 12);
++            }
++        }
++        this.normalTex!.upload(crownRegion, this.crownFaces.buffer);
++    }
++    /** BROW: how far the first line over her brows has to go up to stand clear of them, as she is seen. It rides over a
++        brow that lifts, and those above it share that out between them. */
++    lifted(): void {
++        let b = this.bonesNow, grid = this.crownGrid, need = this.crownTold, push = this.crownPush, ex = this.viewX, ey = this.viewY, ez = this.viewZ;
++        for (let c = 0; c < CROWN_AT; c++) {
++            need[c] = 0;
++            let g = c * 6, h = g + CROWN_AT * 6, x = grid[g], y = grid[g + 1], z = grid[g + 2], u = (Mathf.abs(x) - 0.033) / 0.117;
++            if (z < 0.03 || u < -0.03 || u > 1.03) continue;
++            u = Mathf.min(1, Mathf.max(0, u));
++            let k = (x < 0 ? 1 - u : u) * <f32>(COLS - 1), i = min(<i32>k, COLS - 2), o = (this.rimAt - FOLDED + (x < 0 ? 0 : 1) * COLS * 6 + COLS * 2 + i) * 4; k -= <f32>i;
++            let qx = b[o] + (b[o + 4] - b[o]) * k, qy = b[o + 1] + (b[o + 5] - b[o + 1]) * k, qz = b[o + 2] + (b[o + 6] - b[o + 2]) * k, w = b[o + 3] + (b[o + 7] - b[o + 3]) * k;
++            // As in browAt in letters.wgsl, and the edge it has in glyphs.wgsl.
++            w = w * (1 - 0.40 * ramp_(0.35, 1, u)) * (0.86 + 0.14 * ramp_(0, 0.12, u)) * (1 - 0.55 * ramp_(0.62, 0.80, u)) + 0.0006 + 0.0014 + 0.0018 + BROW_CLEAR;
++            let lx = ex - x, ly = ey - y, lz = ez - z, l: f32 = 1 / Mathf.sqrt(lx * lx + ly * ly + lz * lz); lx *= l; ly *= l; lz *= l;
++            let up = 1 / Mathf.sqrt(Mathf.max(1 - ly * ly, 0.01)), dy = grid[h + 1] - y;
++            // Asked square to the line, which falls away steeply at her temples.
++            let p0 = (c > 0 ? c - 1 : c) * 6, p1 = (c + 1 < CROWN_AT ? c + 1 : c) * 6, ax = grid[p1] - grid[p0], ay = grid[p1 + 1] - grid[p0 + 1], az = grid[p1 + 2] - grid[p0 + 2];
++            let ah = (ay * (1 - ly * ly) - ax * lx * ly - az * lz * ly) * up, al = ax * lx + ay * ly + az * lz; w *= 1 / Mathf.sqrt(Mathf.max(0.25, 1 - ah * ah / Mathf.max(ax * ax + ay * ay + az * az - al * al, 1e-9)));
++            let off = ((y - qy) * (1 - ly * ly) - (z - qz) * lz * ly) * up, line = (dy * (1 - ly * ly) - (grid[h] - x) * lx * ly - (grid[h + 2] - z) * lz * ly) * up;
++            need[c] = Mathf.min(3, Mathf.max(0, (w - off) / Mathf.max(line, 0.002)));
++        }
++        for (let c = 0; c < CROWN_AT; c++) {
++            let most: f32 = 0; for (let k = -4; k < 5; k++) most = Mathf.max(most, need[(c + k + CROWN_AT) % CROWN_AT]);
++            push[c] = most;
++        }
++        for (let pass = 0; pass < 8; pass++) { let first = push[0], was = push[CROWN_AT - 1]; for (let c = 0; c < CROWN_AT; c++) { let now = push[c]; push[c] = (was + now * 2 + (c + 1 < CROWN_AT ? push[c + 1] : first)) * 0.25; was = now; } }
++    }
++    /** NOSE: seen from above or below, the lines down her nose run together where it turns away from us and part where it
++        turns to us. What her turning does to them, and only that, is evened out from line to line, so that from in front almost
++        nothing is changed. They are moved as they are seen, up or down. The last of them is the one her brows push up,
++        and those between her brows go some of the way with it. */
++    level(): void {
++        let rows = this.noseRows, n = rows.length / 2, by = this.noseBy, to = this.noseTo, live = this.live;
++        let fx = -this.viewX, fy = <f32>0.12 - this.viewY, fz = <f32>0.20 - this.viewZ, far = Mathf.sqrt(fx * fx + fy * fy + fz * fz); fx /= far; fy /= far; fz /= far;
++        let up: f32 = 1 / Mathf.sqrt(Mathf.max(1 - fy * fy, 0.01)), ux = -fx * fy * up, uy = (1 - fy * fy) * up, uz = -fz * fy * up;
++        for (let r = 0; r < n; r++) {
++            this.rowNow(r);
++            for (let j = 0, o = r * NOSE_AT; j < NOSE_AT; j++) {
++                let y = this.noseY[j], dx = (<f32>j / <f32>(NOSE_AT - 1) * 2 - 1) * NOSE_WIDE - this.viewX, dy = y - this.viewY, dz = this.noseZ[j] - this.viewZ;
++                by[o + j] = (dx * ux + dy * uy + dz * uz) / Mathf.max(dx * fx + dy * fy + dz * fz, 0.1) * far - (r == n - 1 ? this.noseWas[j] : y);
++            }
++        }
++        to.set(by);
++        for (let pass = 0; pass < NOSE_SOFT; pass++) for (let j = 0; j < NOSE_AT; j++) {
++            let was = to[j];
++            for (let r = 1; r < n - 1; r++) { let o = r * NOSE_AT + j, now = to[o]; to[o] = (was + now * 2 + to[o + NOSE_AT]) * 0.25; was = now; }
++        }
++        for (let r = 1; r < n - 1; r++) {
++            let o = r * NOSE_AT;
++            for (let j = 0; j < NOSE_AT; j++) to[o + j] = Mathf.min(0.014, Mathf.max(-0.014, to[o + j] - by[o + j])) * ramp_(0.72, 0.38, Mathf.abs(<f32>j / <f32>(NOSE_AT - 1) * 2 - 1));
++            smooth_(to, o, NOSE_AT, 2);
++            for (let i = rows[r * 2] * 4, end = i + rows[r * 2 + 1] * 4; i < end; i += 4) {
++                let k = (live[i] / NOSE_WIDE * 0.5 + 0.5) * <f32>(NOSE_AT - 1);
++                if (k <= 0 || k >= <f32>(NOSE_AT - 1)) continue;
++                let j = <i32>k, d = to[o + j] + (to[o + j + 1] - to[o + j]) * (k - <f32>j), out = Mathf.abs(d) * 0.5;
++                live[i] += ux * d - fx * out; live[i + 1] += uy * d - fy * out; live[i + 2] += uz * d - fz * out;
++            }
++        }
++    }
++    /** Where one of those lines is now, at each place across. */
++    rowNow(r: i32): void {
++        let live = this.live, i = this.noseRows[r * 2] * 4, last = i + (this.noseRows[r * 2 + 1] - 2) * 4;
++        for (let j = 0; j < NOSE_AT; j++) {
++            let x = (<f32>j / <f32>(NOSE_AT - 1) * 2 - 1) * NOSE_WIDE;
++            while (i < last && live[i + 4] < x) i += 4;
++            let t = Mathf.min(1.5, Mathf.max(-0.5, (x - live[i]) / Mathf.max(live[i + 4] - live[i], 1e-6)));
++            this.noseY[j] = live[i + 1] + (live[i + 5] - live[i + 1]) * t; this.noseZ[j] = live[i + 2] + (live[i + 6] - live[i + 2]) * t;
++        }
++    }
++    levelling(): void {
++        let rest = this.rest, lines = this.lineOf, found: Array<i32> = [];
++        for (let l = 0; l < lines.length; l += 3) {
++            let first = <i32>lines[l], n = <i32>lines[l + 1], from = -1, count = 0, mid = -1;
++            for (let i = first; i < first + n; i++) {
++                if (rest[i * 4 + 2] < 0.10 || Mathf.abs(rest[i * 4]) > 0.095) { if (from >= 0) break; continue; }
++                if (from < 0) from = i;
++                count++; if (rest[i * 4] < 0) mid = i;
++            }
++            if (mid < 0 || rest[mid * 4 + 1] < 0.035 || rest[mid * 4 + 1] > 0.2470) continue;
++            found.push(from); found.push(count);
++        }
++        this.noseRows = found; this.noseBy = new Float32Array(found.length / 2 * NOSE_AT); this.noseTo = new Float32Array(found.length / 2 * NOSE_AT);
++    }
++    /** Her head from her brow up, CROWN_AT places round each line: which two letters each lies between, and which way it faces at rest. */
++    crowning(sheet: Float32Array, hues: i32): void {
++        let rest = this.rest, lines = this.lineOf, rows: Array<i32> = [];
++        for (let l = 0; l < lines.length; l += 3) {
++            let first = <i32>lines[l], count = <i32>lines[l + 1], high: f32 = -1;
++            for (let i = first; i < first + count; i++) if (rest[i * 4 + 2] > 0 && Mathf.abs(rest[i * 4]) < 0.006) high = rest[i * 4 + 1];
++            if (rows.length > 0 || high > 0.2375) { rows.push(first); rows.push(count); }
++        }
++        let n = rows.length / 2, from = rows[0], to = rows[n * 2 - 2] + rows[n * 2 - 1];
++        // They are kept apart here, so no letter there asks how near the next line is (see `held_` in glyphs.wgsl).
++        for (let i = from; i < to; i++) { sheet[hues + i * 4] = -3; sheet[hues + i * 4 + 3] = -3; }
++        this.crownRows = rows; this.crownGrid = new Float32Array(n * CROWN_AT * 6); this.crownAt = new Float32Array(n * CROWN_AT); this.crownShare = new Float32Array(n * CROWN_AT); this.crownBy = new Float32Array(n * CROWN_AT * 8); this.crownNear = new Int32Array(n * CROWN_AT * 2); this.crownPart = new Float32Array(n * CROWN_AT); this.crownCol = new Float32Array(to - from);
++        for (let r = 0; r < n; r++) {
++            let first = rows[r * 2], count = rows[r * 2 + 1];
++            for (let i = first; i < first + count; i++) this.crownCol[i - from] = Mathf.min(<f32>CROWN_AT - 0.001, Mathf.max(0, (Mathf.atan2(rest[i * 4], rest[i * 4 + 2] + 0.05) / (2 * <f32>Math.PI) + 0.5) * <f32>CROWN_AT));
++            for (let c = 0, i = first; c < CROWN_AT; c++) {
++                while (i < first + count && this.crownCol[i - from] < <f32>c) i++;
++                let a = i == first ? first + count - 1 : i - 1, b = i == first + count ? first : i, x = this.crownCol[a - from], y = this.crownCol[b - from];
++                if (x > <f32>c) x -= <f32>CROWN_AT; if (y < <f32>c) y += <f32>CROWN_AT;
++                let k = Mathf.min(1, Mathf.max(0, (<f32>c - x) / Mathf.max(y - x, 1e-5))), o = r * CROWN_AT + c;
++                this.crownNear[o * 2] = a; this.crownNear[o * 2 + 1] = b; this.crownPart[o] = k;
++                for (let m = 0; m < 3; m++) this.crownGrid[o * 6 + 3 + m] = this.facing[a * 4 + m] + (this.facing[b * 4 + m] - this.facing[a * 4 + m]) * k;
++            }
++        }
++        this.crownWas = this.facing.slice(from * 4, to * 4);
++        crownRegion.width = <u32>TEX; crownRegion.y = <u32>(from / TEX); crownRegion.height = <u32>((to + TEX - 1) / TEX - from / TEX);
++        this.crownFaces = this.facing.slice(from / TEX * TEX * 4, (to + TEX - 1) / TEX * TEX * 4);
++    }
++    // ---- end of CROWN ----
 +    /** Letters are see-through, so the furthest has to be drawn first. */
 +    sort(): void {
-+        let u = this.u, b = this.bonesNow, live = this.live, rows = this.rowOf, glyphs = this.glyphOf, ties = this.ties;
++        let u = this.u, b = this.bonesNow, live = this.live, glyphs = this.glyphOf, ties = this.ties;
 +        // Which way the camera is, for the shoulders and for the head turned on them.
 +        let at = u[GATE + 3] > 0.5 ? PLACE_B : PLACE_A;
 +        let x = u[CAMERA] - u[at], y = u[CAMERA + 1] - u[at + 1], z = u[CAMERA + 2] - u[at + 2];
@@ -2086,72 +3106,184 @@ diff -ru a/parts/stage.as b/parts/stage.as
 +        let hw = c * hx + s * hy; hy = c * hy - s * hx; hx = hw;
 +        let tally = this.tally, keys = this.keys, first = this.count - this.splats, drift = u[PARAMS];
 +        tally.fill(0);
++        keys.fill(0xFFFF);
 +        let all = this.count;
-+        for (let i = 0; i < all; i++) {
-+            let px: f32, py: f32, pz: f32, over: f32 = 0;
-+            if (i >= first) {
-+                let t = (i - first) * 16;
-+                let p = <i32>ties[t] * 4, q = <i32>ties[t + 1] * 4, r = <i32>ties[t + 2] * 4;
-+                let f = ties[t + 4], g = ties[t + 5], h = 1 - f - g;
-+                px = b[p] * h + b[q] * f + b[r] * g; py = b[p + 1] * h + b[q + 1] * f + b[r + 1] * g; pz = b[p + 2] * h + b[q + 2] * f + b[r + 2] * g;
-+                // An eye is always behind its lids, and the lights on it before it.
-+                let kind = <i32>ties[t + 3] >> 6;
-+                if (kind == 3 || kind == 6) over = -0.03; else if (kind == 4) over = -0.012; else if (kind == 5) over = -0.02;
-+            } else {
-+                let a = i, o = i * 4;
-+                if (i < this.skin) {
-+                    if (glyphs[o + 2] < 0) { keys[i] = 0xFFFF; continue; }
-+                    let n = rows[o + 1], f = rows[o + 2] - drift * rows[o + 3] / glyphs[o];
-+                    f -= Mathf.floor(f / n) * n;
-+                    a = <i32>rows[o] + <i32>Mathf.min(f, n - 1);
++        // SPEED: what is on the far side of her head, by a good margin, is left out while she is whole.
++        let whole = this.asleep(), ex = this.viewX, ey = this.viewY, ez = this.viewZ;
++        // A line moves along as one: each of its letters has the seat that is so many further on.
++        let lines = this.lineOf, liveAt = live.dataStart, faceAt = this.facing.dataStart, glyphAt = glyphs.dataStart, keyAt = keys.dataStart, tallyAt = tally.dataStart;
++        for (let l = 0; l < lines.length; l += 3) {
++            let start = <i32>lines[l], n = <i32>lines[l + 1], f = -drift * lines[l + 2] / <f32>n;
++            let seat = min(n - 1, <i32>((f - Mathf.floor(f)) * <f32>n));
++            for (let j = 0; j < n; j++, seat = seat + 1 == n ? 0 : seat + 1) {
++                let i = start + j;
++                if (load<f32>(glyphAt + (<usize>i << 4), 8) < 0) continue;
++                let a = <usize>(start + seat) << 4, p = liveAt + a, px = load<f32>(p), py = load<f32>(p, 4), pz = load<f32>(p, 8), near: f32;
++                if (py >= -0.13) {
++                    if (whole) { let q = faceAt + a; if (load<f32>(q) * (ex - px) + load<f32>(q, 4) * (ey - py) + load<f32>(q, 8) * (ez - pz) < -0.35) continue; }
++                    near = px * hx + py * hy + pz * hz;
++                } else {
++                    let k = Mathf.max(0, (py + 0.36) / 0.23);
++                    k = k * k * (3 - 2 * k);
++                    near = px * (x + (hx - x) * k) + py * (y + (hy - y) * k) + pz * (z + (hz - z) * k);
 +                }
-+                a *= 4;
-+                px = live[a]; py = live[a + 1]; pz = live[a + 2];
-+                over = 0.010;
++                let key = <i32>Mathf.min(4094, Mathf.max(0, (near + 0.610) * 3412));
++                store<u16>(keyAt + (<usize>i << 1), <u16>key);
++                let o = tallyAt + (<usize>key << 2); store<i32>(o, load<i32>(o, 4) + 1, 4);
 +            }
++        }
++        // And in her eyes, what is behind her lids, or her lips.
++        let gap: f32 = -1;
++        if (whole) for (let k = 0; k < RIM; k++) { let o = (this.rimAt + 2 * RIM + k) * 4; gap = Mathf.max(gap, b[o] - b[o + 2]); }
++        let noBite = whole && gap < 0.009, noTongue = whole && gap < 0.004, shutL = whole && this.weights[16] >= 0.985, shutR = whole && this.weights[17] >= 0.985;
++        let hangs = this.hangs, sorts = this.sorts, boneAt = b.dataStart;
++        for (let i = first; i < all; i++) {
++            let what = <i32>sorts[i] >> 6 & 7, t = (i - first) * 16;
++            if (what == 3 ? (ties[t + 10] > 6.5 ? noTongue : noBite) : what == 1 ? shutL : what == 2 && shutR) continue;
++            let w = hangs.dataStart + <usize>(i - first) * 12, p = boneAt + load<u32>(w), q = boneAt + load<u32>(w, 4), r = boneAt + load<u32>(w, 8), f = ties[t + 4], g = ties[t + 5], h: f32 = <f32>1 - f - g;
++            let px = load<f32>(p) * h + load<f32>(q) * f + load<f32>(r) * g, py = load<f32>(p, 4) * h + load<f32>(q, 4) * f + load<f32>(r, 4) * g, pz = load<f32>(p, 8) * h + load<f32>(q, 8) * f + load<f32>(r, 8) * g;
++            // An eye is always behind its lids, and the lights on it before it.
++            let key = <i32>Mathf.min(4094, Mathf.max(0, (px * hx + py * hy + pz * hz + 0.57) * 3412));
++            keys[i] = <u16>key; tally[key + 1]++;
++        }
++        for (let i = this.skin; i < first; i++) {
++            let px = live[i * 4], py = live[i * 4 + 1], pz = live[i * 4 + 2];
 +            let k = Mathf.min(1, Mathf.max(0, (py + 0.36) / 0.23));
 +            k = k * k * (3 - 2 * k);
-+            let near = px * (x + (hx - x) * k) + py * (y + (hy - y) * k) + pz * (z + (hz - z) * k) + over;
-+            let key = <i32>Mathf.min(4094, Mathf.max(0, (near + 0.6) * 3412));
-+            keys[i] = <u16>key;
-+            tally[key + 1]++;
++            let key = <i32>Mathf.min(4094, Mathf.max(0, (px * (x + (hx - x) * k) + py * (y + (hy - y) * k) + pz * (z + (hz - z) * k) + 0.610) * 3412));
++            keys[i] = <u16>key; tally[key + 1]++;
 +        }
 +        for (let i = 1; i <= 4096; i++) tally[i] += tally[i - 1];
-+        let order = this.order;
++        let order = this.order, orderAt = order.dataStart, sortAt = sorts.dataStart;
 +        for (let i = 0; i < all; i++) {
-+            let key = <i32>keys[i];
-+            if (key != 0xFFFF) order[tally[key]++ * 2] = <f32>i;
++            let key = <usize>load<u16>(keyAt + (<usize>i << 1));
++            if (key == 0xFFFF) continue;
++            let t = tallyAt + (key << 2), n = load<i32>(t), o = orderAt + (<usize>n << 3);
++            store<i32>(t, n + 1); store<f32>(o, <f32>i); store<f32>(o, load<f32>(sortAt + (<usize>i << 2)), 4);
 +        }
 +        this.drawn = tally[4095];
-+        this.glyphBuffer!.update(0, order.buffer);
++        if (this.drawn > 0) this.glyphBuffer!.update(0, order.buffer, <u32>(this.drawn * 8));
      }
  
-     pass(target: GPUTextureView?, load: LoadOp, depth: bool): GPURenderPass {
-@@ -487,9 +885,15 @@
+-    pass(target: GPUTextureView?, load: LoadOp, depth: bool): GPURenderPass {
++    /** SPEED: what a pass draws to is told once, when the targets are made, so that a frame leaves nothing to clear up. */
++    aim(target: GPUTextureView?, load: LoadOp, depth: bool): GPUPassDesc {
+         let color = new GPUColorAttachment();
+         color.view = target;
+         color.loadOp = load;
+@@ -452,7 +1309,7 @@
+             desc.depthLoadOp = LoadOp.clear;
+             desc.depthClearValue = 1;
+         }
+-        return this.canvas!.beginRenderPass(desc);
++        return desc;
+     }
  
-         let scene = this.pass(this.hdrView, LoadOp.clear, true);
+     override draw(renderer: Renderer): void {
+@@ -463,20 +1320,21 @@
+         // Past four it slows down instead, or a struggling device would sink.
+         let steps = max(1, min(4, <i32>Mathf.ceil(this.due * 24 - 0.01)));
+         let step = Mathf.min(this.due / <f32>steps, 1.0 / 24.0);
++        this.held = this.whole() && !this.fresh ? this.held + step * <f32>steps : 0;
++        let asleep = this.asleep();
++        if (asleep) steps = 0;
+         this.due = 0;
+         u[PARAMS + 2] = step;
+-        u[PARAMS + 3] = this.fresh ? 1 : 0;
++        u[PARAMS + 3] = this.fresh ? 1 : this.slept ? 2 : 0;   // 2: every letter takes its place again first
++        this.slept = asleep || (this.slept && step == 0);
++        // SPEED: how she is turned, worked out here and not for every letter.
++        this.set4(SPUN, Mathf.cos(u[HEAD]), Mathf.sin(u[HEAD]), Mathf.cos(u[HEAD + 1]), Mathf.sin(u[HEAD + 1]));
++        this.set4(SPUN + 4, Mathf.cos(u[HEAD + 2]), Mathf.sin(u[HEAD + 2]), step * Mathf.max(1, <f32>steps), 0);
+         this.ubo!.update(0, this.block);
+         for (let s = 0; s < steps && (step > 0 || this.fresh); s++) {
+             let from = this.side;
+             let to = 1 - from;
+-            let a = new GPUColorAttachment();
+-            a.view = this.posView[to];
+-            let b = new GPUColorAttachment();
+-            b.view = this.velView[to];
+-            let desc = new GPUPassDesc();
+-            desc.color = [a, b];
+-            let sim = this.canvas!.beginRenderPass(desc);
++            let sim = this.canvas!.beginRenderPass(this.simTo[to]);
+             sim.setPipeline(this.simPipe!);
+             sim.setBindGroup(0, this.simGroups[from]);
+             sim.draw(3);
+@@ -485,17 +1343,30 @@
+             this.fresh = false;
+         }
+ 
+-        let scene = this.pass(this.hdrView, LoadOp.clear, true);
++        let write = this.canvas!.beginRenderPass(this.writeTo);
++        write.setPipeline(this.writePipe!);
++        write.setBindGroup(0, this.writeGroups[this.side]);
++        write.draw(3);
++        write.finish();
++
++        let scene = this.canvas!.beginRenderPass(this.sceneTo);
          if (u[GATE + 2] > 0) {
 -            scene.setPipeline(this.eyePipe!);
 -            scene.setBindGroup(0, this.eyeGroup!);
 -            scene.draw(2304, 2);
+-            scene.setPipeline(this.bodyPipe!);
+-            scene.setBindGroup(0, this.bodyGroup!);
 +            // Depth alone: nothing is drawn but letters.
 +            // How far away she is goes in first, so that where skin is folded
 +            // behind skin, as in a shut lid, only the front of it dims what is behind.
-+            scene.setPipeline(this.depthPipe!);
-+            scene.setBindGroup(0, this.bodyGroup!);
-+            scene.setVertexBuffer(0, this.meshBuffer!);
-+            scene.setVertexBuffer(1, this.shadeBuffer!);
-+            scene.setIndexBuffer(this.indexBuffer!, <u32>IndexFormat.uint32);
-+            scene.drawIndexed(<u32>this.indices);
-             scene.setPipeline(this.bodyPipe!);
-             scene.setBindGroup(0, this.bodyGroup!);
++            let calm = u[GATE + 1] >= 1 && u[GATE + 2] >= 1 && u[WARP] == 0 && Mathf.abs(u[GATE] - RISE) > 0.5;
++            scene.setPipeline(calm ? this.farPipe! : this.depthPipe!);
++            scene.setBindGroup(0, calm ? this.farGroup! : this.bodyGroup!);
              scene.setVertexBuffer(0, this.meshBuffer!);
-@@ -505,7 +909,7 @@
+             scene.setVertexBuffer(1, this.shadeBuffer!);
+             scene.setIndexBuffer(this.indexBuffer!, <u32>IndexFormat.uint32);
+             scene.drawIndexed(<u32>this.indices);
++            // Over a page she dims nothing.
++            if (u[VIEW + 3] < 1) {
++                scene.setPipeline(calm ? this.dimPipe! : this.bodyPipe!);
++                scene.setBindGroup(0, calm ? this.dimGroup! : this.bodyGroup!);
++                scene.drawIndexed(<u32>this.indices);
++            }
+         }
+         if (u[BOLT + 3] > 0.01) {
+             scene.setPipeline(this.boltPipe!);
+@@ -503,26 +1374,34 @@
+             scene.draw(432, 6);
+         }
          scene.setPipeline(this.glyphPipe!);
-         scene.setBindGroup(0, this.glyphGroups[this.side]);
+-        scene.setBindGroup(0, this.glyphGroups[this.side]);
++        scene.setBindGroup(0, this.glyphGroups[0]);
          scene.setVertexBuffer(0, this.glyphBuffer!);
 -        scene.draw(6, <u32>this.count);
-+        scene.draw(6, <u32>this.drawn);
++        scene.setIndexBuffer(this.quadBuffer!, <u32>IndexFormat.uint16);
++        if (this.drawn > 0) scene.drawIndexed(6, <u32>this.drawn);
          scene.finish();
  
          for (let i = 0; i < LEVELS; i++) {
+-            let down = this.pass(this.glowViews[i], LoadOp.clear, false);
++            let down = this.canvas!.beginRenderPass(this.downTo[i]);
+             down.setPipeline(this.downPipe!);
+             down.setBindGroup(0, this.downGroups[i]);
+             down.draw(3);
+             down.finish();
+         }
+         for (let i = LEVELS - 1; i > 0; i--) {
+-            let up = this.pass(this.glowViews[i - 1], LoadOp.load, false);
++            let up = this.canvas!.beginRenderPass(this.upTo[i - 1]);
+             up.setPipeline(this.upPipe!);
+             up.setBindGroup(0, this.upGroups[i]);
+             up.draw(3);
+             up.finish();
+         }
+-        let grade = this.pass(null, LoadOp.clear, false);
++        if (u[VIEW + 3] < 1) {
++            let sky = this.canvas!.beginRenderPass(this.skyTo);
++            sky.setPipeline(this.skyPipe!);
++            sky.setBindGroup(0, this.skyGroup!);
++            sky.draw(3);
++            sky.finish();
++        }
++        let grade = this.canvas!.beginRenderPass(this.gradeTo);
+         grade.setPipeline(this.gradePipe!);
+         grade.setBindGroup(0, this.gradeGroup!);
+         grade.draw(3);

@@ -8,7 +8,18 @@ ARCH = (.2290, .026, .022)   # her brow, u from 0 by her nose to 1 at its tail, 
 # LIPS: the contour of her lips as she rests, upper and lower, from the middle out to CORNER: a cupid's bow, and corners that taper.
 from scipy.interpolate import PchipInterpolator
 CORNER = .0800; _at = [0, .006, .016, .024, .040, .055, .068, CORNER]
-CONTOUR = [PchipInterpolator(_at, y) for y in ([.0205, .0222, .0287, .0276, .0200, .0100, -.0008, -.0098], [-.0372, -.0372, -.0366, -.0348, -.0284, -.0204, -.0142, -.0098])]
+CONTOUR = [PchipInterpolator(_at, y) for y in ([.0205, .0222, .0287, .0276, .0200, .0100, -.0008, -.0098], [-.0374, -.0373, -.0363, -.0351, -.0314, -.0256, -.0181, -.0098])]
+def rounder(p, m, kind):
+    """LIPS: her muscles alone pull a lower lip into a V as her jaw drops, and into a trapezoid as she smiles, and a smile
+    thins the upper one. What to add to each of these shapes so that both stay round and full: name, then a move for each point."""
+    ax = np.abs(p[:, 0]); y = p[:, 1]; down = m[A['jaw']][:, 1]; at = [0, .015, .025, .035, .045, .055, .065, .076, .2]
+    lower = ss(-.0005, -.0070, down - np.interp(ax, [0, .03, .055, .07, .08, .09], [-.045, -.05, -.044, -.042, -.0385, -.036])) * ss(.16, .21, p[:, 2]) * (kind < 2)
+    foot = CONTOUR[1](np.minimum(ax, CORNER)); low = lower * ss(foot - .040, foot - .002, y); top = CONTOUR[0](np.minimum(ax, CORNER))
+    side = lambda v: PchipInterpolator(at, v)(ax) * .001; put = lambda v: np.stack([0 * v, v, 0 * v], 1)
+    jaw = put(side([0, -4.5, -10., -16., -19.5, -17.5, -9.5, 0, 0]) * low); grin = side([0, -.6, -1.7, -3.4, -5.4, -6.0, -4.0, 0, 0]) * low
+    grin += side([3., 3., 3.2, 3.2, 2.6, 1.6, .6, 0, 0]) * (1 - lower) * (kind == 0) * ss(.2, .24, p[:, 2]) * np.where(y > top, ss(top + .022, top, y), ss(top - .016, top, y))
+    right = ss(-.02, .02, p[:, 0]); mine = 1 if m[A['smileL']][p[:, 0] < -.04, 1].sum() < m[A['smileL']][p[:, 0] > .04, 1].sum() else 0
+    return {'jaw': jaw, 'seal': -jaw / .9, 'smileL': put(grin * (right if mine else 1 - right)), 'smileR': put(grin * (1 - right if mine else right))}
 def ss(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
 def load(d):
     b = np.fromfile(d + '/skin.bin', '<f4'); v, c, s = int(b[0]), int(b[1]), int(b[2])
