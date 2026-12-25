@@ -22,7 +22,7 @@ from paint import A, ss
 src, out = sys.argv[1:3]
 STEEP, SLOW, REACH = .95, .45, 260   # how steeply a line may run in, and how far off to look
 GAP, PITCH, SPEED, WISPS = .0080, .00435, .56, 1500
-EAR_WIDE = .10
+EAR_WIDE = .28   # EARS5: how much further apart letters stand down the sides of her
 LAMP = np.array([-.62, .52, .59]); LAMP /= np.linalg.norm(LAMP)
 P, T, M, kind, shade, h, v = paint.load(src); P = np.where((kind == 0)[:, None], nose_.turned(nose_.shaped(P)), P)   # NOSE: sculpted first of all
 paint.REST = P; S = len(M)
@@ -147,8 +147,19 @@ for r in range(2 * int(np.ceil(-.56 / GAP)), 2 * int(.503 / GAP) + 1):   # odd o
     # TEMPLES: going back from her brow it may fall only half as fast, or from in front the line would seem to stand still there.
     back_ = lambda s: np.max([np.roll(deep, k) - d * (SLOW if k * s > 0 else 1) for k, d in zip(reach, drop)], 0); by = ss(.60, .40, np.abs(turn) / np.pi) * ss(.05, .20, np.abs(turn) / np.pi) * ss(.10, .14, y0) * ss(.34, .28, y0)
     cloth = by * np.where(turn > 0, back_(1), back_(-1)) + (1 - by) * np.max([np.roll(deep, k) - d for k, d in zip(reach, drop)], 0); sheets.append((r, full, np.minimum(cloth - deep, .045)))
+# FINAL5: over the top of her head there are no more level slices to take, and with her chin down she was cut off flat there. The last
+# line is drawn in towards a place at its back, a line's distance at a time, so that writing goes on across her crown until it is out of sight behind.
+BACK, TOP = np.array([0, -.172]), []; last_, ring_ = sheets[-1][0], sheets[-1][1][:, [-3, -1]]; front_ = ring_[:, 1].max()
+for k in range(1, 14):
+    share = 1 - k * GAP / (front_ - BACK[1]); o = np.column_stack([BACK[0] + (ring_[:, 0] - BACK[0]) * share, np.full(FINE, 1.2), BACK[1] + (ring_[:, 1] - BACK[1]) * share])
+    p, ray, t = skin.ray.intersects_location(o, np.tile([0, -1., 0], (FINE, 1)), multiple_hits=False); assert len(ray) == FINE
+    b = np.clip(trimesh.triangles.points_to_barycentric(Q[outer[t]], p), 0, 1); b /= b.sum(1, keepdims=True); f = (field[outer[t]] * b[..., None]).sum(1)
+    TOP.append(last_ + 2 * k); sheets.append((TOP[-1], f[np.argsort(ray)], np.zeros(FINE)))
 # Neighbouring lines are lifted alike, or they would run together whenever she nods.
 lift = np.array([s[2] for s in sheets]); level_ = np.array([s[0] for s in sheets]); lift = np.stack([(np.exp(-((level_ - r) / 5.) ** 2 / 2)[:, None] * lift).sum(0) / np.exp(-((level_ - r) / 5.) ** 2 / 2).sum() for r in level_])
+# FINAL5: where that cloth comes down to her skin again, behind her temple, there was a crease, and with her head part turned every line had a step in it.
+soft_by = (ss(.62, .50, np.abs(turn) / np.pi) * ss(.27, .34, np.abs(turn) / np.pi))[None] * (ss(.09, .13, level_ * GAP / 2) * ss(.36, .30, level_ * GAP / 2))[:, None]
+lift = lift + (gaussian_filter1d(lift, 60, axis=1, mode='wrap') - lift) * soft_by
 # NOSE: over the tip, the wings and the nostrils the lines lie on a veil that falls no
 # steeper from one line to the next than VEIL, so each runs whole and level from cheek to
 # cheek, and what is dark there is only darkness, never a hole in the writing.
@@ -167,6 +178,7 @@ faces = way - side_ * (round_ / np.maximum(veil, .02))[..., None] - down_[..., N
 def pieces(on, least=60):
     at = np.flatnonzero(on); cut = np.flatnonzero(np.diff(at) > 1); return [(a[0], a[-1] + 1) for a in np.split(at, cut + 1) if len(a) >= least]
 for (r, full, _), up, face_, over_nose in zip(sheets, lift, faces, at_nose):
+    if r in TOP: up = up * 0
     q = np.abs(full[:, :3]); off = (over_nose * np.exp(-((q[:, 0] - .018) / .013) ** 2 - ((q[:, 1] - .0745) / .009) ** 2) ** .5)[:, None]; full[:, 3:6] = full[:, 3:6] * (1 - off) + face_ * off   # not the inside of a nostril
     clear = ss(.002, .014, seen_from_open(full[:, :3])); up = way * (up * clear)[:, None]; full[:, :3] += up; full[:, -3:] += up
     full = gaussian_filter1d(full, 5, axis=0, mode='wrap'); q = full[:, -3:]; ahead = np.roll(q, -1, 0) - q; step = np.linalg.norm(ahead, axis=1)
@@ -177,9 +189,10 @@ for (r, full, _), up, face_, over_nose in zip(sheets, lift, faces, at_nose):
     flat = np.linalg.norm(ahead[:, :2], axis=1) / np.maximum(step, 1e-9); goal = np.exp(gaussian_filter1d(np.log(np.maximum(flat, .2)), 130, mode='wrap')); on = ss(.0, .06, q[:, 2]) * ss(-.40, -.30, q[:, 1])
     near2 = ss(.11, .08, np.abs(q[:, 0])) * ss(.03, .06, q[:, 1]) * ss(.20, .17, q[:, 1])   # NOSE: beside it only half as much, or from the side a word runs from wide to narrow
     near3 = ss(.165, .200, np.abs(q[:, 0])) * ss(.035, .075, q[:, 1]) * ss(.245, .205, q[:, 1])   # EARS: nor are words drawn together where her cheek turns away before an ear
-    # EARS: an ear is never seen from the side: its letters stand further apart, and look like the others when she turns.
-    wide_ = 1 + EAR_WIDE * gaussian_filter1d(ears.on_ear(full[:, 0], full[:, 1], full[:, 2]), 30, mode='wrap')
-    pace_ = gaussian_filter1d(1 / size_ / wide_ * step * (1 + (np.clip(np.maximum(flat, .2) / goal, .94 - .14 * near2 - .49 * ss(.06, .10, np.abs(q[:, 0])) * (1 - near2), 1.40 - .24 * near2 - .40 * near3) - 1) * on), 26, mode='wrap'); far = np.concatenate([[0], np.cumsum(pace_)])
+    near4 = ss(.07, .11, np.abs(q[:, 0])) * ss(.05, .0, q[:, 1])   # JAW: nor where her jaw goes over into her neck: seen from the side a word ran from wide to narrow and back there
+    # EARS5: the sides of her, before her ears and down to her jaw, are never faced: letters stand further apart there, and look like the others when she turns.
+    wide_ = 1 + EAR_WIDE * gaussian_filter1d(ss(.075, .010, full[:, 2]) * ss(-.13, -.11, full[:, 2]) * ss(-.13, -.07, full[:, 1]) * ss(.30, .24, full[:, 1]), 30, mode='wrap')
+    pace_ = gaussian_filter1d(1 / size_ / wide_ * step * (1 + (np.clip(np.maximum(flat, .2) / goal, .94 - .14 * near2 - .49 * ss(.06, .10, np.abs(q[:, 0])) * (1 - near2) * (1 - .55 * near4), 1.40 - .24 * near2 - .40 * np.maximum(near3, near4)) - 1) * on), 26, mode='wrap'); far = np.concatenate([[0], np.cumsum(pace_)])
     slope_ = step / (2 * np.pi / FINE)
     if r in hangs_:
         ray_, tri_, bar_ = hangs_[r]; on_skin = (P[tri_] * bar_[..., None]).sum(1); net_n = full[ray_, 3:6]; hangs_[r] = np.column_stack([tri_, bar_[:, 1:], full[ray_, :3] - on_skin, net_n / np.linalg.norm(net_n, axis=1, keepdims=True)])
@@ -190,7 +203,7 @@ for (r, full, _), up, face_, over_nose in zip(sheets, lift, faces, at_nose):
         long = far[b] - far[a]; n = int(round(long / PITCH))
         if n < 24: continue
         at = far[a] + np.arange(n) * long / n; look = lambda k: np.interp(at, far, np.append(k, k[0])); g = np.stack([look(full[:, k]) for k in range(full.shape[1])], 1)
-        slope = np.interp(at, far[:-1], slope_) / np.maximum(np.hypot(*(g[:, -3:] - MID)[:, [0, 2]].T), .02)   # how steeply the skin runs in or out here
+        slope = np.interp(at, far[:-1], slope_) / np.maximum(np.hypot(*(g[:, -3:] - (MID if r not in TOP else g[:, -3:].mean(0)))[:, [0, 2]].T), .02)   # how steeply the skin runs in or out here
         rows.append((r, g, long / n, slope, look(size_)))
 print(len(rows), 'lines,', sum(len(g) for _, g, *_ in rows), 'letters')
 
@@ -284,6 +297,6 @@ rest = np.concatenate([seat, old[bite], old[wi]]); moves = np.concatenate([mv.tr
 os.makedirs(out, exist_ok=True); np.concatenate([head, rest.ravel(), moves.ravel(), rec.ravel()]).astype('<f4').tofile(out + '/head.bin')
 hue = np.zeros((total, 4)); hue[:, [0, 3]] = -1; hue[:n] = np.stack([under, np.where(lit_from > 0, lit_from, np.where(lash > .02, -lash, np.maximum(brow, nose))), hair * .9 + far_, over], 1); hue.astype('<f4').tofile(out + '/hue.bin')
 b.tofile(out + '/skin.bin')
-for f in ('shade.bin',):
+for f in ('shade.bin', 'ear.bin'):
     if os.path.abspath(src) != os.path.abspath(out): shutil.copy(f'{src}/{f}', f'{out}/{f}')
 print(total, 'letters in all, sun', np.quantile(sun, [.1, .5, .9]).round(2))

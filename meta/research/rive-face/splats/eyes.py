@@ -32,7 +32,7 @@ WHITES = 25                                   # lines over the white
 # tall it is, both in heads. Fine at the lashes, nearly the size of her skin at the last.
 def graded(first, pitch, grow, count): p = pitch * grow ** np.arange(count); return list(zip(first + np.cumsum(p) - p[0], p * 1.12))
 DEEP = .0255   # the finer writing of a lid in the middle, up to the lowest line of her skin on it, as in letters.wgsl
-LID, UNDER = [(.0012, .0031), (.0049, .0036), (.0081, .0037), (.0115, .0040), (.0152, .0044), (.0192, .0049)], [(.0014, .0029), (.0046, .0036)]     # the lashes are the first
+LID, UNDER = [(.0012, .0031), (.0049, .0036), (.0081, .0037), (.0115, .0040), (.0152, .0044), (.0192, .0049)], [(.0014, .0029), (.0046, .0036), (.0082, .0038)]     # the lashes are the first
 BROW = [(o, .0040) for o in (-1.5, -.5, .5, 1.5)]
 WIDTH, PACE, BROWS = .140, .545, .118     # how long a line is, a letter against its height, and a brow
 rows = []
@@ -117,14 +117,17 @@ for lip, lanes in enumerate(LIP_ROWS):
         seed = rng.random(); line = ring(LIP_COUNT, 1.5); reach = words_(line)
         for i, g in enumerate(line):
             if g >= 0: rows.append([[pole, pole, pole, g + 64 * 6], [0, 0, i, LIP_COUNT], [lane, lip, 8, seed], [reach[i], 0, 0, 0]])
-# EARS: five lines of small letters along the rim of each ear, the last three seen only from in front, for no line of her skin can draw a curve: `earLetter` places them.
-RIMS, RIM_LONG = ((.955, .0066), (.815, .0056), (.700, .0052), (.565, .0052), (.435, .0052)), .285        # how far out, how tall; and how long a line is, a little more than the rim
-for ear, x in enumerate((-.25, .25)):
-    pole = np.flatnonzero(kind[:v] == 0); pole = pole[np.linalg.norm(P[pole] - [x, .134, -.095], axis=1).argmin()]
-    for r, size in RIMS:
-        seed = rng.random(); line = about(round(RIM_LONG / (PACE * size * 1.06)))
+# EARS5: lines of small letters along each ear, one inside the other from the rim to the hollow: `earLetter` places them.
+EAR_LINES, EAR_SIZE, EAR_LONG = 10, .0057, lambda n: .262 - .013 * n        # how many, how tall, and how long each is at most
+for ear, x in enumerate((-.23, .23)):
+    pole = np.flatnonzero(kind[:v] == 0); pole = pole[np.linalg.norm(P[pole] - [x, .134, -.085], axis=1).argmin()]
+    for n_ in range(EAR_LINES):
+        seed = rng.random(); line = about(round(EAR_LONG(n_) / (PACE * EAR_SIZE * 1.06)))
         for i, g in enumerate(line):
-            if g >= 0: rows.append([[pole, pole, pole, g + 64 * 6], [0, 0, i, len(line)], [r, ear, 9, seed], [size, 0, 0, 0]])
+            if g >= 0: rows.append([[pole, pole, pole, g + 64 * 6], [0, 0, i, len(line)], [n_, ear, 9, seed], [EAR_SIZE, 0, 0, 0]])
+# FINAL7: and one line of her skin that follows her lower lip, close under it. It is kept where the upper lip has a line to spare (`lipLines` in stage.as).
+seed = rng.random(); line = ring(LIP_COUNT, 1.5); reach = words_(line); pole = np.flatnonzero((kind[:v] == 0) & (P[:v, 2] > .25)); pole = pole[np.linalg.norm(P[pole] - [0, -.050, .30], axis=1).argmin()]
+rows += [[[pole, pole, pole, g + 64 * 6], [0, 0, i, LIP_COUNT], [7, 0, 8, seed], [reach[i], 0, 0, 0]] for i, g in enumerate(line) if g >= 0]
 import trimesh
 from scipy.interpolate import CubicSpline
 from scipy.ndimage import gaussian_filter1d
@@ -272,5 +275,5 @@ hue[:skin, 1] = np.where(lane, -.25, hue[:skin, 1])
 # LIPS: the last line of the upper lip is marked, for the shader to take it away while the lips are pressed.
 last = np.arange(skin)[rec[:skin, 0] == rec[mid[lowest + 1], 0]]; last = last[:0]   # LIPS: no longer marked: her lips have writing of their own
 top = np.zeros(8); top[:8] = [len(d), v, E, balls, len(edges), mid[lowest + 1], mid[lowest], len(folds)]
-np.concatenate([top, eyes, d.ravel(), hue.ravel(), edges.ravel(), folds.ravel(), lipTies.ravel(), np.fromfile(src + '/throat.bin', '<f4'), lids.ravel()]).astype('<f4').tofile(out + '/splats.bin')   # THROAT: from even.py
+np.concatenate([top, eyes, d.ravel(), hue.ravel(), edges.ravel(), folds.ravel(), lipTies.ravel(), np.fromfile(src + '/throat.bin', '<f4'), np.fromfile(src + '/ear.bin', '<f4'), lids.ravel()]).astype('<f4').tofile(out + '/splats.bin')   # THROAT: from even.py
 print(len(rows), 'letters in her eyes,', len(edges), 'edges round them')
