@@ -118,13 +118,13 @@ for lip, lanes in enumerate(LIP_ROWS):
         for i, g in enumerate(line):
             if g >= 0: rows.append([[pole, pole, pole, g + 64 * 6], [0, 0, i, LIP_COUNT], [lane, lip, 8, seed], [reach[i], 0, 0, 0]])
 # EARS5: lines of small letters along each ear, one inside the other from the rim to the hollow: `earLetter` places them.
-EAR_LINES, EAR_SIZE, EAR_LONG = 10, .0057, lambda n: .262 - .013 * n        # how many, how tall, and how long each is at most
+EAR_LINES, EAR_SIZE, EAR_LONG = 15, .0057, lambda n: .315 - .0110 * n        # how many, how tall, and how long each is at most
 for ear, x in enumerate((-.23, .23)):
     pole = np.flatnonzero(kind[:v] == 0); pole = pole[np.linalg.norm(P[pole] - [x, .134, -.085], axis=1).argmin()]
     for n_ in range(EAR_LINES):
-        seed = rng.random(); line = about(round(EAR_LONG(n_) / (PACE * EAR_SIZE * 1.06)))
+        seed = rng.random(); line = about(round(EAR_LONG(n_) / (PACE * EAR_SIZE * 1.06))); reach = words_(line)   # EARS7: a word is seen whole or not at all
         for i, g in enumerate(line):
-            if g >= 0: rows.append([[pole, pole, pole, g + 64 * 6], [0, 0, i, len(line)], [n_, ear, 9, seed], [EAR_SIZE, 0, 0, 0]])
+            if g >= 0: rows.append([[pole, pole, pole, g + 64 * 6], [0, 0, i, len(line)], [n_, ear, 9, seed], [EAR_SIZE, reach[i], 0, 0]])
 # FINAL7: and one line of her skin that follows her lower lip, close under it. It is kept where the upper lip has a line to spare (`lipLines` in stage.as).
 seed = rng.random(); line = ring(LIP_COUNT, 1.5); reach = words_(line); pole = np.flatnonzero((kind[:v] == 0) & (P[:v, 2] > .25)); pole = pole[np.linalg.norm(P[pole] - [0, -.050, .30], axis=1).argmin()]
 rows += [[[pole, pole, pole, g + 64 * 6], [0, 0, i, LIP_COUNT], [7, 0, 8, seed], [reach[i], 0, 0, 0]] for i, g in enumerate(line) if g >= 0]

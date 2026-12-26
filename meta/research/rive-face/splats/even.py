@@ -17,7 +17,7 @@ import sys, shutil, os, numpy as np, trimesh
 from scipy.spatial import cKDTree
 from scipy.ndimage import gaussian_filter1d
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)) + '/../parts')
-import paint, ears, nose as nose_
+import paint, ears, shape, nose as nose_
 from paint import A, ss
 src, out = sys.argv[1:3]
 STEEP, SLOW, REACH = .95, .45, 260   # how steeply a line may run in, and how far off to look
@@ -190,9 +190,10 @@ for (r, full, _), up, face_, over_nose in zip(sheets, lift, faces, at_nose):
     near2 = ss(.11, .08, np.abs(q[:, 0])) * ss(.03, .06, q[:, 1]) * ss(.20, .17, q[:, 1])   # NOSE: beside it only half as much, or from the side a word runs from wide to narrow
     near3 = ss(.165, .200, np.abs(q[:, 0])) * ss(.035, .075, q[:, 1]) * ss(.245, .205, q[:, 1])   # EARS: nor are words drawn together where her cheek turns away before an ear
     near4 = ss(.07, .11, np.abs(q[:, 0])) * ss(.05, .0, q[:, 1])   # JAW: nor where her jaw goes over into her neck: seen from the side a word ran from wide to narrow and back there
+    near5 = ss(-.040, -.060, q[:, 1]) * ss(.105, .070, np.abs(q[:, 0])) * (q[:, 2] > .05)   # SHAPE: a rounder chin turns away sooner, and words on the front of it would be drawn together for that
     # EARS5: the sides of her, before her ears and down to her jaw, are never faced: letters stand further apart there, and look like the others when she turns.
     wide_ = 1 + EAR_WIDE * gaussian_filter1d(ss(.075, .010, full[:, 2]) * ss(-.13, -.11, full[:, 2]) * ss(-.13, -.07, full[:, 1]) * ss(.30, .24, full[:, 1]), 30, mode='wrap')
-    pace_ = gaussian_filter1d(1 / size_ / wide_ * step * (1 + (np.clip(np.maximum(flat, .2) / goal, .94 - .14 * near2 - .49 * ss(.06, .10, np.abs(q[:, 0])) * (1 - near2) * (1 - .55 * near4), 1.40 - .24 * near2 - .40 * np.maximum(near3, near4)) - 1) * on), 26, mode='wrap'); far = np.concatenate([[0], np.cumsum(pace_)])
+    pace_ = gaussian_filter1d(1 / size_ / wide_ * step * (1 + (np.clip(np.maximum(flat, .2) / goal, .94 - .14 * near2 - .49 * ss(.06, .10, np.abs(q[:, 0])) * (1 - near2) * (1 - .55 * near4), 1.40 - .24 * near2 - .16 * near5 - .40 * np.maximum(near3, near4)) - 1) * on), 26, mode='wrap'); far = np.concatenate([[0], np.cumsum(pace_)])
     slope_ = step / (2 * np.pi / FINE)
     if r in hangs_:
         ray_, tri_, bar_ = hangs_[r]; on_skin = (P[tri_] * bar_[..., None]).sum(1); net_n = full[ray_, 3:6]; hangs_[r] = np.column_stack([tri_, bar_[:, 1:], full[ray_, :3] - on_skin, net_n / np.linalg.norm(net_n, axis=1, keepdims=True)])
@@ -217,7 +218,7 @@ for i in range(len(rows)):
     r = rows[i][0]; far = 1 if r % 2 else next(2 * f for f in (1, 2, 4, 8) if f == 8 or (r // 2) % (2 * f))
     far_[start[i]:start[i + 1]] = np.log2(max(far / 2, 1))   # how many lines off that is: 1, 2, 4 or 8
     for near, to in ((over, r + far), (under, r - far)):
-        q_ = rows[i][1]; flat_ = ss(.0, .03, q_[:, 2]) * ss(-.095, -.115, q_[:, 1]) * ss(-.24, -.20, q_[:, 1])   # JAW: where her skin is nearly level the next line is a long way off along it, and is the next line all the same
+        q_ = rows[i][1]; y_ = shape.before(q_[:, :3])[:, 1]; flat_ = ss(.0, .03, q_[:, 2]) * ss(-.095, -.115, y_) * ss(-.24, -.20, y_)   # JAW: where her skin is nearly level the next line is a long way off along it, and is the next line all the same
         best = GAP / 2 * far * 1.8 * (1 + 3 * flat_)
         for j in [j for j in range(len(rows)) if rows[j][0] == to]: d, k = trees[j].query(rows[i][1][:, -3:] * deep_); ok = d < best; best[ok] = d[ok]; near[start[i]:start[i + 1]][ok] = start[j] + k[ok]
 G = np.concatenate([g for _, g, *_ in rows]); slope = np.concatenate([s for *_, s, _ in rows]); size_ = np.concatenate([s for *_, s in rows]); n = len(G); p = G[:, :3]; nn = G[:, 3:6]; nn /= np.maximum(np.linalg.norm(nn, axis=1, keepdims=True), 1e-9); sh = G[:, 6:10]; mv = G[:, 10:10 + S * 3].reshape(n, S, 3); shut = G[:, -3:]
@@ -247,7 +248,7 @@ for i in range(len(rows)):
     if a.max() > 0 and rows[i][0] % 2 == 0: mv[k] = (1 - a) * mv[k] + a * gaussian_filter1d(mv[k], 3., axis=0, mode='wrap')
 # NECK: her throat stands still. What her jaw does fades out over the underside of her chin, and the chin comes
 # down in front of the neck: the letters and the unseen skin alike.
-def still_(q): z0 = .070 - .070 * ss(.02, .10, np.abs(q[:, 0])); return 1 - ss(-.112, -.146, q[:, 1]) * ss(z0 + .078, z0, q[:, 2])
+def still_(q): q = shape.before(q); z0 = .070 - .070 * ss(.02, .10, np.abs(q[:, 0])); return 1 - ss(-.112, -.146, q[:, 1]) * ss(z0 + .078, z0, q[:, 2])
 for name in ('jaw', 'funnel', 'pucker', 'smileL', 'smileR', 'stretch', 'upper', 'shrug', 'sway', 'cheekL', 'cheekR', 'sneer'): mv[:, A[name]] *= still_(p)[:, None]; mesh[A[name]] *= still_(P[:bv])[:, None]
 # Light, worked out once on the shut face, and softened over the facets.
 shut = p + np.einsum('s,nsk->nk', lit_as, mv); solid = trimesh.Trimesh(shut_[:v], T[(T < v).all(1)], process=False)
@@ -264,6 +265,12 @@ tree = cKDTree(shut); d, k = tree.query(shut, 24); same = ((nn[k] * nn[:, None])
 # EARS: but an ear keeps every fold, and its hollows are dark.
 an_ear = ears.on_ear(*p.T); nn_ = nn; open_ = ears.form(p[:, 2], p[:, 1])[1]
 sky = soft(sky); sun = soft(sun); nn = np.where(same.sum(1)[:, None] > 1e-6, soft(nn), nn); sky, sun = sky + (open_ * .97 - sky) * an_ear, sun + (open_ * .99 - sun) * an_ear; nn = nn + (nn_ - nn) * an_ear[:, None]; nn /= np.linalg.norm(nn, axis=1, keepdims=True)
+# LIGHT6: down the middle of her chin the way she faces turned over from one letter to the next, and light stood against shade there in a straight upright edge:
+# below her lips it is the mean of what is round it, over two or three lines to every side.
+laid_ = shape.before(shut); chin_ = np.flatnonzero((ss(-.050, -.072, laid_[:, 1]) * ss(-.150, -.125, laid_[:, 1]) * ss(.120, .070, np.abs(laid_[:, 0])) * ss(.10, .16, shut[:, 2])) > 0); d_, k_ = tree.query(shut[chin_], 460)
+by_ = (ss(-.050, -.072, laid_[chin_, 1]) * ss(-.150, -.125, laid_[chin_, 1]) * ss(.120, .070, np.abs(laid_[chin_, 0])) * ss(.10, .16, shut[chin_, 2]))[:, None]
+mean_ = (nn[k_] * (((nn[k_] * nn[chin_][:, None]).sum(2) > .5) * np.exp(-(d_ / .034) ** 2))[..., None]).sum(1); mean_ /= np.linalg.norm(mean_, axis=1, keepdims=True)
+nn[chin_] += (mean_ - nn[chin_]) * by_; nn /= np.linalg.norm(nn, axis=1, keepdims=True)
 # NOSE: on her nose the light is asked of its form alone, not of the veil the lines lie on: the letters go on facing as that does.
 relief = nose_.Relief(P, outer); on_ = relief.over(p[:, 0], p[:, 1]) * (p[:, 2] > .15); here_ = np.flatnonzero(on_ > 0); o_ = on_[here_]; put_ = lambda a: relief.at(a, p[here_, 0], p[here_, 1])
 faces_ = np.round((relief.faces(p[here_, 0], p[here_, 1])[:, :2] * .5 + .5) * 1023); lit_from = np.full(n, -1.); lit_from[here_] = 2 + faces_[:, 0] + 1024 * faces_[:, 1]   # which way it faces, as one number for hue.bin
