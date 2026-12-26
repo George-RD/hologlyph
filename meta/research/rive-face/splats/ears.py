@@ -19,7 +19,8 @@ RIM = np.array([(.070, .700), (.085, .850), (.165, .955), (.34, .993), (.60, .96
 # CORE says, for how far along the rim (first number), which place of that front line lies over against it: its writing is swept from the one to the other,
 # so that a line in the middle of it stands as upright as she is seen, whichever way she is turned, and none is squeezed where the rim turns over at the top.
 CORE = np.array([(.0, .050, .690), (.10, .047, .722), (.20, .046, .732), (.30, .043, .690), (.42, .035, .590), (.55, .030, .465), (.68, .040, .345), (.80, .055, .235), (.90, .060, .165), (1.0, .055, .125)])
-def _placed(q): b, u = q[..., 0] * WIDE, (q[..., 1] - .5) * HIGH; return np.stack([-.0010 - b * np.cos(LEAN) - u * np.sin(LEAN), .1395 + u * np.cos(LEAN) - b * np.sin(LEAN) * .55], -1)
+ON = .0200   # KIN18: how much further forward it sits: turned 20 to 50 degrees it stood off behind her outline, and no head was seen behind it. As EAR_ON in letters.wgsl
+def _placed(q): b, u = q[..., 0] * WIDE, (q[..., 1] - .5) * HIGH; return np.stack([ON - .0010 - b * np.cos(LEAN) - u * np.sin(LEAN), .1395 + u * np.cos(LEAN) - b * np.sin(LEAN) * .55], -1)
 def _even(p, n):
     """n places at even steps along a smooth curve through these."""
     t = np.append(0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))); c = CubicSpline(t, p)(np.linspace(0, t[-1], 2000)); s = np.append(0, np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1)))
@@ -44,7 +45,8 @@ def local(z, y):
     """How far back and how far up it is, as RIM has it."""
     p = np.stack([np.broadcast_to(z, np.broadcast(z, y).shape), np.broadcast_to(y, np.broadcast(z, y).shape)], -1).astype(float); o = _placed(np.zeros(2)); m = np.stack([_placed(np.array([1., 0])) - o, _placed(np.array([0, 1.])) - o], 1)
     return np.moveaxis((p - o) @ np.linalg.inv(m).T, -1, 0)
-LIFT = .0430                                             # how far its back stands off her head
+SWELL = .0055   # KIN18: how far her cheek comes up to the root of it. It was edge on there as she turned, and what is written on it went out: a black line stood between cheek and ear
+LIFT = .0305                                             # how far its back stands off her head
 def form(z, y):
     """How far she stands out here past the side of her head, and how open to the light it is. The folds are finer than her
     writing, and are in the light alone (`folds`)."""
@@ -78,6 +80,7 @@ def shade_(z, y):
     t, b, u, lobe, front, bowl = _in_ear(z, y)
     return np.clip(1 - .55 * _ridge(t, .27, .09) * front * (1 - lobe) - .62 * bowl, .34, 1), _ridge(t, .05, .11) + .35 * _ridge(t, .46, .08) * (1 - lobe) * front
 
+FULL = .0130   # KIN18: how much fuller her skull is behind them
 NECK = (.012, .018)   # JAW: how far up and down, and how far back and forth, it is evened out
 MIDDLE, HALF = np.array([-.050, .132]), np.array([.088, .138])   # what is taken out and closed over
 if __name__ == '__main__':
@@ -109,7 +112,7 @@ if __name__ == '__main__':
         t = np.concatenate(t); m = trimesh.Trimesh(p, t, process=False); nn = np.array(m.vertex_normals)
         if (nn[:, 0] * w).mean() < 0: t = t[:, ::-1]; nn = -nn
         # What her muscles do there comes in from all round, and the ear itself hardly takes part.
-        near_ = 1 - .85 * ss(1.35, .85, polar(q[:, 0], q[:, 1])[0]) * ss(.035, -.03, q[:, 0])
+        near_ = 1 - .85 * ss(1.35, .85, polar(q[:, 0], q[:, 1])[0]) * ss(.035 + ON, -.03 + ON, q[:, 0])
         d = fit(moves[:, around, :3].transpose(1, 0, 2).reshape(len(around), -1).astype(float), 1e-2).reshape(n, s, 3) * near_[:, None, None]
         more.append(np.hstack([p, nn])); add_m.append(np.concatenate([d, 0 * d], 2).transpose(1, 0, 2)); add_t.append(t + at); at += n
     more = np.concatenate(more); mesh = np.concatenate([mesh, more]); moves = np.concatenate([moves] + add_m, 1); last_ = A * (1 + 2 * (len(near) - 1)); T = np.concatenate([T] + [t[last_:] for t in add_t] + [t[:last_] for t in add_t]); shade = np.concatenate([shade, np.tile([1, 1, 0, 0], (len(more), 1))])
@@ -130,6 +133,10 @@ if __name__ == '__main__':
         at_ = lambda a, k: RegularGridInterpolator((ys, zs), a, bounds_error=False, fill_value=0.)(k); k = np.flatnonzero(q_[:, 0] * w > .03); yz = q_[k][:, [1, 2]]; outer = at_(x, yz)
         mesh[k, 0] += w * at_(by, yz) * ss(.020, .006, np.abs(outer - q_[k, 0] * w)); edge_.append(np.abs(by).max())
     print('jaw to neck, moved at most', np.round(edge_, 4))
+    q_ = mesh[:, :3]; mesh[:, 0] += np.sign(q_[:, 0]) * SWELL * ss(.085, .020, q_[:, 2]) * ss(-.130, -.050, q_[:, 2]) * ss(.020, .090, q_[:, 1]) * ss(.270, .190, q_[:, 1]) * (np.abs(q_[:, 0]) > .14)
+    for w, net_ in zip((-1, 1), nets): net_[..., 0, 0] += w * SWELL * (ss(.085, .020, z_) * ss(-.130, -.050, z_) * ss(.020, .090, y_) * ss(.270, .190, y_))
+    # KIN18: her skull was drawn in too soon behind her ears. It is fuller there, no wider than she is above them, so that head is seen behind an ear before she shows it from the side.
+    q_ = mesh[:, :3]; full_ = FULL * ss(-.075, -.175, q_[:, 2]) * ss(-.325, -.235, q_[:, 2]) * ss(-.005, .130, q_[:, 1]) * ss(.500, .220, q_[:, 1]) * ss(.02, .10, np.abs(q_[:, 0])); mesh[:, 0] += np.sign(q_[:, 0]) * full_
     # Points nothing is made of any more are left out.
     used = np.zeros(len(mesh), bool); used[T] = True; new = np.cumsum(used) - 1; mesh, moves, shade, T = mesh[used], moves[:, used], shade[used], new[T]
     head = b[:4].copy(); head[:2] = [len(mesh), T.size]

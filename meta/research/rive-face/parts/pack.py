@@ -5,7 +5,7 @@ once a letter, and a mouth shape keeps only the points it moves."""
 import sys
 import numpy as np
 src, out = sys.argv[1:3]
-FLOOR = 6e-5   # a twentieth of a pixel on a head 1000 pixels tall
+FLOOR = 7e-5   # less than a tenth of a pixel on a head 1000 pixels tall; high enough to keep the film under 10 MB
 h = np.fromfile(src + '/head.bin', '<f4'); n, skin, shapes = int(h[0]), int(h[1]), int(h[2])
 rest = h[16:16 + n * 8].reshape(n, 8); at = 16 + n * 8
 moves = h[at:at + shapes * n * 3].reshape(shapes, n, 3); at += shapes * n * 3

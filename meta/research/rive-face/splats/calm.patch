@@ -716,15 +716,18 @@ diff -ru a/parts/common.wgsl b/parts/common.wgsl
      if (kind < 1.5) {
          // Wind: smeared out downwind in lanes, the near side last to go.
          let way = frame.warp.zw;
-@@ -180,28 +246,38 @@
+@@ -180,28 +246,41 @@
          // down to it as she is; only what is just above the hole feels its pull,
          // and there it narrows, quickens, turns and breaks into strands.
          let d = drain(b);
 -        let o = b.xz - HOLE.xz;
 +        // DRAIN7: her ears fold down on to her before they are drawn in, or they would stand out of the side of the drop.
-+        let fold_ = 0.96 * earsIn() * ramp(0.150, 0.095, abs(b0.y - 0.138)) * ramp(0.115, 0.085, abs(b0.z + 0.045));   // WATER10: little by little, each ear as a whole, so that they are both flat before either is at the neck
++        // LAST9: and what her cheek comes up to meet them (SWELL in ears.py) goes down with them, or it stood out beside the place where an ear had been. They sit 0.020 further forward, and so does this.
++        let swell_ = 0.0055 * earsIn() * ramp(0.085, 0.020, b0.z) * ramp(-0.130, -0.050, b0.z) * ramp(0.020, 0.090, b0.y) * ramp(0.270, 0.190, b0.y);
++        let wide_ = abs(b.x) - swell_ * ramp(0.14, 0.17, abs(b.x));
++        let fold_ = 0.96 * earsIn() * ramp(0.150, 0.095, abs(b0.y - 0.138)) * ramp(0.115, 0.085, abs(b0.z + 0.025));   // WATER10: little by little, each ear as a whole, so that they are both flat before either is at the neck
 +        let flat_ = 0.212 - 0.30 * max(0.115 - b0.y, 0.0);   // narrower at the lobe, or a few letters of it were left standing
-+        let o = vec2<f32>(select(b.x, sign(b.x) * (flat_ + (abs(b.x) - flat_) * (1.0 - fold_)), abs(b.x) > flat_), b.z) - HOLE.xz;
++        let o = vec2<f32>(sign(b.x) * select(wide_, flat_ + (wide_ - flat_) * (1.0 - fold_), wide_ > flat_), b.z) - HOLE.xz;
          let reach = max(length(o), 1e-5);
 -        let bore = 0.036;
 +        let bore = boreOf();
@@ -766,7 +769,7 @@ diff -ru a/parts/common.wgsl b/parts/common.wgsl
          // The hem was never drawn in, so it has to be let down gently.
          return mix(vec3<f32>(b.x, min(b.y, HOLE.y), b.z), pool, ramp(0.0, 0.22, k));
      }
-@@ -221,7 +297,114 @@
+@@ -221,7 +300,114 @@
      let m = cross(bentAlong(b, s), bentAlong(b, cross(u, s)));
      return m / max(length(m), 1e-9) * size;
  }
@@ -881,7 +884,7 @@ diff -ru a/parts/common.wgsl b/parts/common.wgsl
  fn placed(p: vec3<f32>) -> vec3<f32> {
      let at = mix(frame.placeA, frame.placeB, frame.gate.w);
      return p * at.w + at.xyz;
-@@ -260,18 +443,25 @@
+@@ -260,18 +446,25 @@
          // Rising out of the sea: whatever is above the water is head.
          return ramp(-0.012, 0.05, world.y - swell(world.xz, frame.camera.w) - grain * 0.03) * step(0.001, hold);
      }
@@ -1497,7 +1500,7 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +    // Her brows are deep violet. A feeling is read off them first, so on her far side, where all is violet, they are the brighter.
 +    if (s.eye.x > 2.2) { let shaded = ramp(0.0, 0.05, s.at.x); var hair_ = mix(2.15, 1.85, shaded) * (1.0 + 0.30 * ramp(0.100, 0.130, abs(s.at.x))) * mix(vec3<f32>(0.250, 0.100, 0.760), vec3<f32>(0.320, 0.100, 0.900), shaded) * (1.0 + 0.1 * shaded + 1.6 * min(l, 0.6)) * mix(1.7, 1.0, ramp(0.0016, 0.0036, length(s.a1)));
 +        // FINAL16: at either end its writing goes over into the light of her skin, a letter at a time, so that the line it lies in runs on through it with neither a gap nor a cut.
-+        let bare_ = ramp(0.134, 0.149, abs(s.at.x)); hair_ *= mix(0.55, 1.0, ramp(0.034, 0.047, abs(s.at.x)));   // BROWS9: but not by her nose, where her skin is so bright that two such letters were a white crumb beside her brow: there it stays violet and goes into the shade
++        let bare_ = ramp(0.143, 0.152, abs(s.at.x)); hair_ *= mix(0.55, 1.0, ramp(0.034, 0.047, abs(s.at.x)));   // BROWS9: but not by her nose, where her skin is so bright that two such letters were a white crumb beside her brow: there it stays violet and goes into the shade
 +        return mix(hair_, fillOn(cut_, s.grain, 0.0, ramp(0.055, 0.125, s.at.x)) * (1.0 - 0.5 * catching) + inkOf(l) * catching * 0.97, bare_); }
 +    // EYES3: so fine, it would be darker shut than the skin round it.
 +    let full = mix(1.10, 1.55, ramp(0.35, 0.95, select(frame.lids.x, frame.lids.y, s.eye.y > 0.5)) * step(s.eye.x, 2.05));
@@ -1535,15 +1538,15 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +    // From in front there is only the rim to see, and that is lit alike all the way over the top.
 +    let shown_ = earShown(sign(s.at.x)); let p_ = earPolar(s.at.zy, shown_); let lobe_ = ramp(0.098, 0.082, s.at.y);
 +    let in_ = (s.at.zy - EAR_HUB - vec2<f32>(0.009, -0.002)) / vec2<f32>(0.023, 0.036); let hollow_ = exp(-pow(dot(in_, in_), 1.3));
-+    let rolled_ = ramp(0.80, 0.93, p_.x) * (1.0 - ramp(0.0, 0.022, s.at.z + 0.012)); let furrow_ = ramp(0.60, 0.70, p_.x) * ramp(0.90, 0.80, p_.x) * (1.0 - lobe_);
++    let rolled_ = ramp(0.80, 0.93, p_.x) * (1.0 - ramp(0.0, 0.022, s.at.z - EAR_ON + 0.012)); let furrow_ = ramp(0.60, 0.70, p_.x) * ramp(0.90, 0.80, p_.x) * (1.0 - lobe_);
 +    // EARS13: on the side away from the lamp its rim is a soft roll three lines wide, the fold inside it catches a little, and the lobe is round. With all of that on the outermost line it was a wire about a dark oval.
-+    let roll13 = exp(-pow((1.0 - min(p_.x, 1.0)) / 0.27, 2.0)) * (1.0 - 0.55 * ramp(0.0, 0.022, s.at.z + 0.012)); let fold13 = exp(-pow((p_.x - 0.60) / 0.11, 2.0)) * ramp(0.004, -0.014, s.at.z + 0.036 - 0.35 * (s.at.y - 0.136)) * (1.0 - lobe_);
-+    let lob_ = (s.at.zy - vec2<f32>(-0.028, 0.0880)) / vec2<f32>(0.019, 0.0145); let drop13 = exp(-dot(lob_, lob_));
++    let roll13 = exp(-pow((1.0 - min(p_.x, 1.0)) / 0.27, 2.0)) * (1.0 - 0.55 * ramp(0.0, 0.022, s.at.z - EAR_ON + 0.012)); let fold13 = exp(-pow((p_.x - 0.60) / 0.11, 2.0)) * ramp(0.004, -0.014, s.at.z - EAR_ON + 0.036 - 0.35 * (s.at.y - 0.136)) * (1.0 - lobe_);
++    let lob_ = (s.at.zy - vec2<f32>(-0.028 + EAR_ON, 0.0880)) / vec2<f32>(0.019, 0.0145); let drop13 = exp(-dot(lob_, lob_));
 +    let soft13 = left * shown_;
 +    let rim = mix(vec3<f32>(0.130, 0.130, 0.430), vec3<f32>(0.200, 0.120, 0.560), left) * mix(s.grain * mix(0.45, 1.0, up_), 0.50 * roll13 * mix(0.62, 1.0, up_) + 0.52 * fold13 + 0.50 * drop13, soft13);
 +    let form_ = mix(1.0, (1.0 - mix(0.70, 0.84, left) * hollow_) * (1.0 - 0.45 * furrow_ * (1.0 - 0.5 * soft13)) * mix(mix(0.62, 0.78, left), mix(1.25, 1.12, left), mix(max(rolled_, lobe_), max(roll13, lobe_), soft13)), max(shown_, 0.25));
 +    let whole_ = mix(vec3<f32>(0.78, 0.78, 1.20), vec3<f32>(0.50, 0.34, 1.10), left) * (s.grain * s.grain) * ramp(0.040, 0.150, s.at.y) * (1.0 - shown_);
-+    return max(max((skin * 1.70 + rim * 2.6) * mix(0.85, 1.0, ramp(0.0, -0.025, s.at.z)) * mix(0.62, 1.0, open) * form_, whole_), (1.0 - mix(0.32, 0.60, left) * hollow_ * shown_) * (1.0 - 0.30 * left * furrow_ * shown_) * mix(vec3<f32>(0.120, 0.120, 0.430), vec3<f32>(0.200, 0.120, 0.560), left) * mix(0.50, 1.0, open));
++    return max(max((skin * 1.70 + rim * 2.6) * mix(0.85, 1.0, ramp(0.0, -0.025, s.at.z - EAR_ON)) * mix(0.62, 1.0, open) * form_, whole_), (1.0 - mix(0.32, 0.60, left) * hollow_ * shown_) * (1.0 - 0.30 * left * furrow_ * shown_) * mix(vec3<f32>(0.120, 0.120, 0.430), vec3<f32>(0.200, 0.120, 0.560), left) * mix(0.50, 1.0, open));
 +}
 +// A word of her skin is never written across an open eye.
 +fn offEye(p: vec3<f32>, size: f32, look: f32) -> f32 {
@@ -1663,7 +1666,7 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
      let v = moving.xyz;
      let speed = length(v);
      let water = frame.force.z * (1.0 - look);
-@@ -46,82 +370,594 @@
+@@ -46,82 +370,602 @@
      let w = neck(seat.local.y);
      let n = bentNormal(stood(seat.local), turned(seat.normal, w));
      let facing = dot(n, toEye);
@@ -1800,7 +1803,7 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +        if (plain > 0.0 && hid13 < 1.0 && earNear(seat.local)) {
 +            let s13 = unbent(toEye, seat.local); let out13 = s13.x * sign(seat.local.x);
 +            if (out13 > 0.15) {
-+                var q13 = seat.local; for (var i = 0; i < 2; i++) { q13 = seat.local + s13 / out13 * 0.043 * clamp(-(q13.z + 0.001) / 0.083, 0.0, 1.05); }
++                var q13 = seat.local; for (var i = 0; i < 2; i++) { q13 = seat.local + s13 / out13 * EAR_LIFT * clamp(-(q13.z - EAR_ON + 0.001) / 0.083, 0.0, 1.05); }
 +                hid13 = max(hid13, onEar(q13) * ramp(0.15, 0.35, out13));
 +            }
 +        }
@@ -2023,7 +2026,9 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +        // SCRAPS: where a word goes under an eye or a brow, a letter or two of it left standing are not writing any
 +        // more. What is left is kept from this many letters up.
 +        let nearLips = seat.local.z > 0.14 && abs(seat.local.y + 0.02) < 0.10 && abs(seat.local.x) < 0.13;
-+        if (plain > 0.0 && !held_ && reach > 0.4 && !nearLips && (lidLine || (seat.local.z > 0.02 && abs(seat.local.y - 0.200) < 0.065))) {
++        // KIN18: but the line over a shut lid goes on past the outer corner, and all that is written there stays: without it there was a hole.
++        let runsOn_ = lidLine && min(frame.lids.x, frame.lids.y) > 0.90 && abs(seat.local.x) > abs(frame.eyeR.x) + 0.022;
++        if (!runsOn_ && plain > 0.0 && !held_ && reach > 0.4 && !nearLips && (lidLine || (seat.local.z > 0.02 && abs(seat.local.y - 0.200) < 0.065))) {
 +            let f_ = f32(seat.from_ - u32(row.x)) + seat.part; let sight4 = sighted; let way4 = sight4.xy / max(sight4.z, 0.3); var v_ = array<f32, 5>(0.0, 0.0, 1.0, 0.0, 0.0);
 +            for (var i = -2; i < 3; i++) {
 +                let g_ = f_ + f32(i); if (i == 0 || abs(g_ - word.at) > reach + 0.6) { continue; }
@@ -2060,7 +2065,7 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +                for (var k = 0; k < 3; k++) { let q = textureLoad(anchors, texel(along_(row, word.at + (reach + f32(k) * 1.5) * select(-1.0, 1.0, i == 1))), 0).xyz; cut_ += select(1.0 - outsideLeaf(q, way5), 0.0, q.y > 0.215) / 3.0; }
 +                gone2 = max(gone2, cut_ * cut_);
 +            }
-+            skin = mix(skin, min(skin, MELT), sqrt(clamp(gone2, 0.0, 1.0)) * plain);   // by its own colour, for a share less of so bright a light would not be seen
++            skin = mix(skin, min(skin, MELT * 3.4), sqrt(clamp(gone2, 0.0, 1.0)) * plain);   // by its own colour, for a share less of so bright a light would not be seen
 +        }
 +        // FINAL10: and so does a line that goes on over a shut lid, where it stops beside an open eye.
 +        if (lidLine && edge > 0.0) {
@@ -2071,7 +2076,7 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +                for (var k = 0; k < 3; k++) { cut_ += (1.0 - ramp(0.35, 0.65, textureLoad(anchors, texel(along_(row, word.at + (reach + f32(k) * 1.5) * f32(i))), 0).w)) / 3.0; }
 +                gone3 = max(gone3, cut_ * cut_);
 +            }
-+            skin = mix(skin, min(skin, MELT), sqrt(clamp(gone3, 0.0, 1.0)));
++            skin = mix(skin, min(skin, MELT * 3.4), sqrt(clamp(gone3, 0.0, 1.0)));
 +        }
 +        // Nor is any word left on a slope too steep to read along.
 +        // EARS: nor on the side of her face, where every line is steep when she looks up: an ear would hang by itself.
@@ -2152,8 +2157,10 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +        skin *= 1.0 - 0.45 * ramp(-0.04, -0.20, from_) * ramp(0.055, 0.080, laidSide) * ramp(-0.235, -0.180, laid.y) * ramp(-0.05, -0.09, laid.y) * ramp(0.10, 0.04, at.z) * plain;
 +        skin *= 1.0 - 0.62 * ramp(-0.04, -0.20, from_) * ramp(0.040, 0.085, laidSide) * ramp(-0.235, -0.180, laid.y) * ramp(-0.070, -0.095, laid.y) * ramp(0.04, 0.10, at.z) * plain;   // SHAPE: and what is right under the corners of it, or two lit patches hung there below a dark line
 +        // EARS: and so does her cheek where it turns away before an ear, though from in front it goes on until it is almost edge on.
++        // LAST9: WATER: with her ears folded away there is no dip before them any more, and her cheek is written out to its edge as her brow is: ended by these two rules, all lines but two stopped short there and those stood out.
++        let stay9 = 1.0 - select(0.0, ramp(0.35, 0.80, earsIn()), melting() && frame.warp.x > 0.0);
 +        let shown_ = earShown(sign(middle.x));
-+        skinCover *= mix(1.0, ramp(mix(0.14 + 0.08 * shown_, 0.05 + 0.11 * shown_, flank_), mix(0.24 + 0.08 * shown_, 0.12 + 0.16 * shown_, flank_), length(flat_)), ramp(0.150, 0.170, abs(middle.x)) * ramp(-0.08, -0.04, middle.y) * ramp(0.22, 0.18, middle.y) * plain);
++        skinCover *= mix(1.0, ramp(mix(0.14 + 0.08 * shown_, 0.05 + 0.11 * shown_, flank_), mix(0.24 + 0.08 * shown_, 0.12 + 0.16 * shown_, flank_), length(flat_)), ramp(0.150, 0.170, abs(middle.x)) * ramp(-0.08, -0.04, middle.y) * ramp(0.22, 0.18, middle.y) * plain * stay9);
 +        // FINAL6: and what is squeezed there goes into the shade of the fold before it goes, so that between cheek and ear it is dark but never bare.
 +        skin *= mix(1.0, ramp(0.0, 0.42, length(flat_)), 0.50 * flank_ * ramp(0.150, 0.170, abs(middle.x)));
 +        // FINAL8: seen from the side, her cheek dips away before an ear and comes up again on it: letters that stand up beyond that dip, large among narrow ones, were
@@ -2166,7 +2173,7 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +                let g_ = f_ + on_ * (f32(i) * every_ + 0.5); let v5 = faced(textureLoad(anchors, texel(along_(row, g_ + 1.0)), 0).xyz - textureLoad(anchors, texel(along_(row, g_ - 1.0)), 0).xyz, w); let l5 = max(length(v5), 1e-7);
 +                least5 = min(least5, length(v5 - toEye * dot(v5, toEye)) / l5);
 +            }
-+            skinCover *= mix(1.0, ramp(0.16, 0.28, least5), flank_ * (1.0 - below_) * ramp(0.275, 0.250, at.y) * ramp(-0.060, -0.030, at.z));
++            skinCover *= mix(1.0, ramp(0.16, 0.28, least5), flank_ * (1.0 - below_) * ramp(0.275, 0.250, at.y) * ramp(-0.060, -0.030, at.z) * stay9);
 +            // EARS8: at the root of an ear her skin comes round to us again, and the last letters of a line stood there wide and white among narrow ones. They are no larger than those before them, and go out into the shade.
 +            let wider_ = length(flat_) / max(least5, 0.05); let last_ = flank_ * (1.0 - below_) * ramp(0.150, 0.170, abs(at.x)) * ramp(0.275, 0.250, at.y);
 +            draw *= mix(1.0, clamp(1.15 / wider_, 0.78, 1.0), last_); skin *= mix(1.0, mix(1.0, 0.34, ramp(1.12, 1.55, wider_)), last_);
@@ -2176,7 +2183,11 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +        // EARS5: a line goes up to an ear and stops there, a letter at a time.
 +        skinCover *= (1.0 - ear_);
 +        // FINAL13: and it is gone a letter before that: at the root of an ear her skin turns in so fast that the last two or three lay over each other, and over what is written on the ear.
-+        if (earNear(at)) { let e3_ = earPolar(at.zy, 0.0); skinCover *= 1.0 - ramp(0.0038, 0.0014, e3_.z) * ramp(1.45, 1.72, abs(e3_.y)) * plain; }
++        if (earNear(at)) { let e3_ = earPolar(at.zy, 0.0); skinCover *= 1.0 - ramp(-0.0008, -0.0028, e3_.z) * ramp(1.45, 1.72, abs(e3_.y)) * plain * (1.0 - select(0.0, ramp(0.55, 0.90, earsIn()), melting() && frame.warp.x > 0.0)); }   // LAST9: and once the ear has folded away her cheek is whole again
++        if (earNear(at) && at.y > 0.13 && at.z > -0.045 && plain > 0.0 && earShown(sign(at.x)) > 0.0) {   // LAST9: nor over the root of the rim
++            let r9 = step(0.0, at.x); let to9 = spunBy(normalize(frame.camera.xyz - placed(posed(vec3<f32>(sign(at.x) * 0.235, 0.134, -0.050)))), -frame.warp.y);
++            skinCover *= mix(1.0, ramp(0.0036, 0.0052, rootOff(r9, at, earWide(r9, 0.52, to9), to9)), plain * earShown(sign(at.x)) * (1.0 - select(0.0, ramp(0.55, 0.90, earsIn()), melting() && frame.warp.x > 0.0)));
++        }
 +        // JAW: her neck stands still, and the jaw comes down in front of it with a soft shadow under it. The line of
 +        // sight is followed out from each word to where the jaw is now: near it a word dims, whole, and behind it is gone.
 +        let own2 = before(at);   // FINAL15: by the letter all the way: by the word its shadow ended in a stair
@@ -2321,7 +2332,7 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
  
      // How it lies: in the row, on the water, or facing us along its motion.
      let up0 = vec3<f32>(0.0, 1.0, 0.0);
-@@ -132,55 +968,232 @@
+@@ -132,55 +976,268 @@
      let su = up * cos(spinA) - right * sin(spinA);
      let flatR = normalize(cross(up0, wave) + vec3<f32>(1.0, 0.0, 0.0));
      let lieR = mix(sr, normalize(flatR), afloat);
@@ -2386,6 +2397,42 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 +        let shows = max(length(lean - toEye * dot(lean, toEye)), 0.05);
 +        // NOSE: about her nose, where they are laid further apart, they are written a little wider and keep their spacing.
 +        toX = lean * s * min(1.0 + 0.18 * plain * ramp(0.12, 0.08, abs(seat.local.x)) * ramp(0.10, 0.16, seat.local.z) * ramp(0.03, 0.06, seat.local.y) * ramp(0.20, 0.17, seat.local.y), place / (0.50 * s * shows));
++        // LAST9: where her skin turns in sharply at the inner corner of an eye its letters stand closer than the one facet they are on tells, and lay on each other in a bright knot.
++        // There the next ones to either side are asked how near they are: a letter is no wider than that, and goes into the shade and out as it is squeezed.
++        let q9 = seat.local; let ball9 = select(frame.eyeL, frame.eyeR, q9.x > 0.0); let in9 = (ball9.x - q9.x) * sign(ball9.x);
++        let eye9 = ramp(0.030, 0.040, in9) * ramp(0.085, 0.075, in9) * ramp(0.050, 0.035, abs(q9.y - ball9.y)) * step(0.10, q9.z) * plain;
++        // And where a line goes over the corner of her jaw and on along her neck, as she bows, the first letters on her neck lay over the last on her jaw, and over an ear one or two lay on their side:
++        // a letter that comes right after such a fold, as its line runs from her face to the back, is left out, and only her jaw is written there.
++        let jaw9 = ramp(0.08, 0.18, unturned(toEye).y) * ramp(0.05, 0.08, abs(q9.x)) * ramp(0.02, -0.01, q9.y) * ramp(-0.28, -0.24, q9.y) * ramp(0.075, 0.045, q9.z) * plain;
++        let ear9 = ramp(0.15, 0.17, abs(q9.x)) * ramp(0.170, 0.190, q9.y) * ramp(0.27, 0.25, q9.y) * ramp(0.06, 0.04, q9.z) * ramp(0.034, 0.026, earPolar(q9.zy, 0.0).z) * plain;
++        if (max(max(eye9, jaw9), ear9) > 0.0 && glyph.w < 0.0 && look > 0.0) {
++            let f9 = f32(seat.from_ - u32(row.x)) + seat.part;
++            if (eye9 > 0.0) {
++                var near9_ = 1e3;
++                for (var i = -1; i < 2; i += 2) {
++                    let g9 = f9 + f32(i); let d9 = faced(mix(textureLoad(anchors, texel(along_(row, g9)), 0).xyz, textureLoad(anchors, texel(along_(row, g9 + 1.0)), 0).xyz, fract(g9)) - seat.local, w);
++                    near9_ = min(near9_, length(d9 - toEye * dot(d9, toEye)) * placeScale());
++                }
++                let tight9 = near9_ / (0.50 * s); toX *= mix(1.0, min(1.0, near9_ / max(0.64 * length(toX - toEye * dot(toX, toEye)), 1e-7)), eye9);
++                light *= mix(1.0, mix(0.30, 1.0, ramp(0.50, 0.85, tight9)), eye9); skinCover *= mix(1.0, ramp(0.30, 0.48, tight9), eye9);
++            }
++            if (jaw9 > 0.0) {
++                let on9 = select(-1.0, 1.0, seat.along.z < 0.0); let h9 = faced(seat.along * on9, w); let runs9 = normalize(h9 - toEye * dot(h9, toEye) + vec3<f32>(1e-7, 0.0, 0.0)); var turns9 = 1.0;
++                for (var i = 1; i < 5; i++) {
++                    let g9 = f9 - on9 * 1.5 * f32(i); let d9 = on9 * faced(textureLoad(anchors, texel(along_(row, g9 + 1.0)), 0).xyz - textureLoad(anchors, texel(along_(row, g9)), 0).xyz, w);
++                    turns9 = min(turns9, dot(runs9, normalize(d9 - toEye * dot(d9, toEye) + vec3<f32>(1e-7, 0.0, 0.0))));
++                }
++                skinCover *= mix(1.0, ramp(0.80, 0.94, turns9), jaw9);
++            }
++            if (ear9 > 0.0) {   // and only where its line has a bend in it there: higher up all of them lean as she lifts her chin, and are her outline
++                let h9 = faced(seat.along, w); let runs9 = normalize(h9 - toEye * dot(h9, toEye) + vec3<f32>(1e-7, 0.0, 0.0)); var bends9 = 1.0;
++                for (var i = -2; i < 3; i++) {
++                    let g9 = f9 + 1.5 * f32(i); let d9 = faced(textureLoad(anchors, texel(along_(row, g9 + 1.0)), 0).xyz - textureLoad(anchors, texel(along_(row, g9)), 0).xyz, w);
++                    bends9 = min(bends9, dot(runs9, normalize(d9 - toEye * dot(d9, toEye) + vec3<f32>(1e-7, 0.0, 0.0))));
++                }
++                let a9 = normalize(toX - toEye * dot(toX, toEye)); let b9_ = normalize(toY - toEye * dot(toY, toEye)); skinCover *= mix(1.0, ramp(0.62, 0.42, abs(dot(a9, b9_))), ear9 * ramp(0.996, 0.965, bends9));
++            }
++        }
 +    }
 +    if (isSplat) {
 +        // The ellipse as the triangle has it now, never finer than the screen can show.
@@ -2583,7 +2630,7 @@ diff -ru a/parts/glyphs.wgsl b/parts/glyphs.wgsl
 diff -ru a/parts/letters.wgsl b/parts/letters.wgsl
 --- a/parts/letters.wgsl
 +++ b/parts/letters.wgsl
-@@ -2,7 +2,562 @@
+@@ -2,7 +2,571 @@
  @group(0) @binding(1) var anchors: texture_2d<f32>;
  @group(0) @binding(2) var normals: texture_2d<f32>;
  
@@ -2754,17 +2801,17 @@ diff -ru a/parts/letters.wgsl b/parts/letters.wgsl
 +    p = vec3<f32>(p.xy + way * clamp(edge.y - p.z, -0.05, 0.05), edge.y);
 +    let lash = lashOf(eye, p.x); let crease = foldOf(eye, 0, (p.x - ball.x) / (ball.w * SPAN) * 0.5 + 0.5).x;
 +    let m_ = acrossEye(ball, p.x);
-+    let inside = min(crease - 0.0035 - p.y, p.y - lash.z + mix(0.0088, 0.0076, ramp(0.60, 1.05, m_)));   // EYES3: closer to the corners
++    let inside = min(crease - 0.0035 - p.y, p.y - lash.z + mix(0.0088, select(0.0076, 0.0070, (p.x - ball.x) * sign(ball.x) < 0.0), ramp(0.55, 0.90, m_)));   // EYES3: closer to the corners
 +    // FINAL8: shut, her lids end short of the outer corner, and her skin comes up to where they do.
 +    let near_ = 0.10 * ramp(0.75, 0.98, select(frame.lids.x, frame.lids.y, eye > 0.5));
-+    return 1.0 - ramp(-0.0008, 0.0008, inside) * ramp(1.045, 1.035, acrossEye(ball, p.x) + select(near_, -0.04, (p.x - ball.x) * sign(ball.x) < 0.0));   // a little beyond the inner corner
++    return 1.0 - ramp(-0.0008, 0.0008, inside) * ramp(1.045, 1.035, acrossEye(ball, p.x) + select(near_, -0.01 + 0.6 * near_, (p.x - ball.x) * sign(ball.x) < 0.0));   // a little beyond the inner corner
 +}
 +// BROWS: how high a brow is along itself, from her nose to her temple: soft where it begins, fullest early on, and a long taper. As in stage.as.
 +// FINAL14: from 0.78 at the tail: it is drawn out by its rows ending one after the other, and those that go on stay as large.
 +fn browTaper(u: f32) -> f32 { return mix(1.0, 1.05, ramp(0.50, 0.85, u)) * mix(0.84, 1.0, ramp(0.0, 0.16, u)); }
 +const BROW_UP: f32 = 0.68;   // it stands a little over the line whose place it takes, in the space from one of its lines to the next
 +// How far its writing goes over that line and under it, in the same: where the uppermost of them has ended, and the lowest, there is that much less.
-+fn browEnds(u: f32) -> vec2<f32> { return vec2<f32>(BROW_UP + 1.5 - ramp(0.56, 0.66, u) - ramp(0.84, 0.92, u) - 0.5 * ramp(0.08, 0.0, u), 1.5 - ramp(0.73, 0.80, u) - ramp(0.075, 0.035, u) - BROW_UP); }
++fn browEnds(u: f32) -> vec2<f32> { return vec2<f32>(BROW_UP + 1.5 - ramp(0.68, 0.74, u) - ramp(0.90, 0.95, u) - 0.5 * ramp(0.08, 0.0, u), 1.5 - ramp(0.78, 0.84, u) - ramp(0.075, 0.035, u) - BROW_UP); }
 +// BROW: how far along her brow this distance across is, how high and how far forward its line is there, and the space between its lines there, 0 beyond its ends.
 +fn browAt(x: f32) -> vec4<f32> {
 +    // A frown draws them together: which part of it has come to lie here is found by going there twice.
@@ -2857,7 +2904,7 @@ diff -ru a/parts/letters.wgsl b/parts/letters.wgsl
 +        lit = foldLight(eye, 5, u);
 +        // BROWS: of the four the second from below runs its whole length, in the place of the line of her skin that goes on from it. The
 +        // one below it is the first to end, then the uppermost, then the third, so that it is drawn out to a point. They end in the light alone: no letter grows small.
-+        let row_ = i32(round(off + 1.5)); let from_ = array<f32, 4>(0.070, 0.018, 0.0, 0.040)[row_]; let to = array<f32, 4>(0.78, 0.982, 0.89, 0.60)[row_];   // FINAL6: all of them a letter before her skin goes on, or two words would lie over each other there. FINAL13: and the uppermost first, so that the line over them comes down little by little and leaves no dark hook
++        let row_ = i32(round(off + 1.5)); let from_ = array<f32, 4>(0.070, 0.018, 0.0, 0.040)[row_]; let to = array<f32, 4>(0.82, 0.982, 0.935, 0.72)[row_];   // FINAL6: all of them a letter before her skin goes on, or two words would lie over each other there. FINAL13: and the uppermost first, so that the line over them comes down little by little and leaves no dark hook
 +        shown = ramp(from_ + select(-0.010, 0.012, row_ == 1 || row_ == 2), from_ + select(0.050, 0.040, row_ == 1 || row_ == 2), u_) * ramp(to, to - select(0.04, 0.012, row_ == 1), u_);   // FINAL16: from 0.095: its first letters were too dark to see, and that was a notch at either side of her brow
 +        // Never taller than there is room for between two lines (BROW in eyes.py), so no two are written over each other.
 +        // FINAL14: and as large as they stand apart along the arch, however steeply it runs down: one size from end to end. Past the end of the others the one that goes on has that room to itself.
@@ -2933,8 +2980,10 @@ diff -ru a/parts/letters.wgsl b/parts/letters.wgsl
 +const EAR_TURNS: f32 = 128.0;
 +const EAR_GAP: f32 = 0.0052;    // from line to line, as they are seen
 +// FINAL6: from in front there is so little of an ear to see that its lines stand closer there, and are written as much smaller, or it would be a loop of wire.
-+fn earGap(side: f32) -> f32 { return EAR_GAP * mix(0.86, 1.0, earShown(side * 2.0 - 1.0)); }
-+const EAR_HUB: vec2<f32> = vec2<f32>(-0.03957, 0.1356);   // as in ears.py
++fn earGap(side: f32) -> f32 { return EAR_GAP * mix(0.74, 1.0, earShown(side * 2.0 - 1.0)); }
++const EAR_ON: f32 = 0.0200;     // KIN18: how much further forward it sits than the folds of its light were drawn, as ON in ears.py
++const EAR_LIFT: f32 = 0.0305;   // KIN18: how far its back stands off her head, as LIFT in ears.py
++const EAR_HUB: vec2<f32> = vec2<f32>(-0.03957 + 0.0200, 0.1356);   // as in ears.py
 +var<private> earFolded: vec3<f32>;   // which way the letter now being placed faces, folds and all
 +fn earKnot(side: f32, what: i32, row: i32, col: i32) -> vec4<f32> {
 +    let i = ((i32(side) * i32(EAR_ROWS) + row) * i32(EAR_COLS) + col) * 3 + what; return textureLoad(sheet, vec2<i32>(i & 255, i >> 8u), 0);
@@ -2951,11 +3000,11 @@ diff -ru a/parts/letters.wgsl b/parts/letters.wgsl
 +    let fars_ = mix(textureLoad(sheet, vec2<i32>(j & 255, j >> 8u), 0).xy, textureLoad(sheet, vec2<i32>(l & 255, l >> 8u), 0).xy, fract(k)); let far_ = mix(fars_.x, fars_.y, shown);
 +    return vec3<f32>(length(d) / far_, a, length(d) - far_);
 +}
-+fn earNear(p: vec3<f32>) -> bool { return abs(p.x) > 0.17 && abs(p.y - 0.155) < 0.105 && abs(p.z + 0.045) < 0.075; }
++fn earNear(p: vec3<f32>) -> bool { return abs(p.x) > 0.17 && abs(p.y - 0.155) < 0.105 && abs(p.z + 0.045 - EAR_ON) < 0.075; }
 +// 1 on an ear, 0 off it: her own lines stop there.
 +fn onEar(p: vec3<f32>) -> f32 {
 +    if (!earNear(p)) { return 0.0; }
-+    let e = earPolar(p.zy, earShown(sign(p.x))); return ramp(mix(0.0028, 0.0090, ramp(1.9, 1.4, abs(e.y))), mix(0.0012, 0.0060, ramp(1.9, 1.4, abs(e.y))), e.z);   // further off behind, where her skin comes down from the rim
++    let e = earPolar(p.zy, earShown(sign(p.x))); return ramp(mix(-0.0014, 0.0090, ramp(1.9, 1.4, abs(e.y))), mix(-0.0030, 0.0060, ramp(1.9, 1.4, abs(e.y))), e.z);   // further off behind, where her skin comes down from the rim
 +}
 +// How far she is turned from having this ear beside her face to showing it: 0 from in front, 1 from the side.
 +fn earShown(side: f32) -> f32 { return ramp(0.0, 0.20, earSide(side)); }
@@ -2986,7 +3035,7 @@ diff -ru a/parts/letters.wgsl b/parts/letters.wgsl
 +    return ramp(0.990, 0.900, u) * ramp(1.004, 0.974, t) * mix(1.0, ramp(mix(0.44, 0.62, ear) * few_, mix(0.62, 0.80, ear) * few_, roomy_) * ramp(0.010 * n, 0.020 + 0.010 * n, u), min(n, 1.0));
 +}
 +fn earLetter(s: ptr<function, Splat>, in_: vec4<f32>, line: vec4<f32>) {
-+    let ear = step(0.5, line.y); let side = ear * 2.0 - 1.0; let n = line.x; let size = (*s).colour.x * mix(0.94, 1.0, earShown(side)); let pace = 0.5777 * size;
++    let ear = step(0.5, line.y); let side = ear * 2.0 - 1.0; let n = line.x; let size = (*s).colour.x * mix(0.84, 1.0, earShown(side)); let pace = 0.5777 * size;
 +    let f = fract((in_.z - frame.params.x * 0.30) / in_.w);
 +    let toEye = spunBy(normalize(frame.camera.xyz - placed(posed(vec3<f32>(side * 0.235, 0.134, -0.050)))), -frame.warp.y); let back = earWide(ear, 0.52, toEye);
 +    // Followed along in short steps to where this letter is. On her left it reads from the front over the top and down behind; on her right up behind and over.
@@ -3015,12 +3064,19 @@ diff -ru a/parts/letters.wgsl b/parts/letters.wgsl
 +    // Her cheek comes before it from in front: each letter goes on until the line of sight to it passes that.
 +    let to_ = turned(vec3<f32>(1.0, 0.0, 0.0), 1.0) ; let sight = spunBy(frame.camera.xyz - placed(posed(at)), -frame.warp.y); let sx = dot(to_, sight) * side; let sz = max(dot(turned(vec3<f32>(0.0, 0.0, 1.0), 1.0), sight), 0.3 * length(sight));
 +    var clear_ = 1.0; let sy = dot(turned(vec3<f32>(0.0, 1.0, 0.0), 1.0), sight);
-+    for (var i = 0; i < 4; i++) { let z = 0.09 - 0.03 * f32(i); clear_ = min(clear_, side * at.x + sx / sz * (z - at.z) - (0.2200 - 0.02 * z - 0.9 * z * z - 0.45 * max(0.115 - at.y - sy / sz * (z - at.z), 0.0))); }   // EARS10: and as wide as her cheek is where that line passes it, which is higher up on her as she bows
++    for (var i = 0; i < 4; i++) { let z = 0.09 - 0.03 * f32(i); clear_ = min(clear_, side * at.x + sx / sz * (z - at.z) - (0.2200 + 0.0055 * ramp(0.085, 0.020, z) - 0.02 * z - 0.9 * z * z - 0.45 * max(0.115 - at.y - sy / sz * (z - at.z), 0.0))); }   // EARS10: and as wide as her cheek is where that line passes it, which is higher up on her as she bows
 +    // FINAL9: down at the lobe they fade out together before her cheek, and leave no column of loose letters there.
 +    let shown9 = earShown(side);
 +    let roomHere = earRoom(ear, n, u, back, toEye); (*s).a2 *= mix(1.0, clamp(earTight / 0.92, 0.55, 1.0), shown9 * min(n, 1.0));   // EARS13: where they run together they are written lower, and do not touch
-+    (*s).opacity = min(roomHere, min(earRoom(ear, n, ends.x, back, toEye), earRoom(ear, n, ends.y, back, toEye))) * ramp(0.0, 0.03, f) * ramp(1.0, 0.97, f) * ramp(1.70, 1.40, (0.0028 + n * earGap(ear)) / back) * ramp(mix(0.0050, -0.0010, shown9), mix(0.0085, 0.0025, shown9), clear_)
-+        * mix(1.0, mix(ramp(0.05 + 0.05 * n, 0.12 + 0.05 * n, u), 1.0, shown9), min(n, 1.0)) * mix(ramp(0.05, 0.10, u), 1.0, shown9);   // EARS10: they turn the top one inside the other, each a little less far, or it was a wire that came to a tip
++    (*s).opacity = min(roomHere, min(earRoom(ear, n, ends.x, back, toEye), earRoom(ear, n, ends.y, back, toEye))) * ramp(0.0, 0.03, f) * ramp(1.0, 0.97, f) * ramp(1.70, 1.40, (0.0028 + n * earGap(ear)) / back) * ramp(mix(0.0010, -0.0010, shown9), mix(0.0045, 0.0025, shown9), clear_)
++        * mix(1.0, mix(ramp(0.05 + 0.05 * n, 0.12 + 0.05 * n, u), 1.0, shown9), min(n, 1.0)) * mix(ramp(0.05, 0.10, u), 1.0, shown9)
++        * mix(1.0, ramp(select(0.60, 0.90, n > 1.5), select(0.85, 1.25, n > 1.5), rootOff(ear, at, back, toEye) / earGap(ear)), step(0.5, n) * shown9);   // EARS10: they turn the top one inside the other, each a little less far, or it was a wire that came to a tip
++}
++// LAST9: how near a place is, as it is seen, to where the rim leaves her cheek in front: what else ends there leaves it room, or three words lay on each other in one bright knot.
++fn rootOff(ear: f32, p: vec3<f32>, back: f32, toEye: vec3<f32>) -> f32 {
++    var near_ = 1.0;
++    for (var i = 0; i < 6; i++) { let u = 0.012 + 0.030 * f32(i); let d = turned(p - earNet(ear, 0, earRow(ear, 0.0, u, back, toEye), u).xyz, 1.0); near_ = min(near_, length(d - toEye * dot(d, toEye))); }
++    return near_;
 +}
 +// ---- end of EARS ----
 +fn eyeLetter(s: ptr<function, Splat>, in_: vec4<f32>, line: vec4<f32>) {
@@ -3147,7 +3203,7 @@ diff -ru a/parts/letters.wgsl b/parts/letters.wgsl
  
  fn texel(index: u32) -> vec2<i32> {
      let width = u32(frame.counts.z);
-@@ -30,6 +585,13 @@
+@@ -30,6 +594,13 @@
      return seat;
  }
  fn seatOf(row: vec4<f32>, glyph: vec4<f32>) -> Seat {
@@ -3161,7 +3217,7 @@ diff -ru a/parts/letters.wgsl b/parts/letters.wgsl
      var a = u32(max(glyph.w, 0.0));
      var b = a;
      var t = 0.0;
-@@ -55,10 +617,28 @@
+@@ -55,10 +626,28 @@
      let n = mix(na.xyz, nb.xyz, t);
      var seat: Seat;
      seat.local = mix(pa.xyz, pb.xyz, t);
@@ -4206,7 +4262,7 @@ diff -ru a/parts/stage.as b/parts/stage.as
          let live = this.live;
          live.set(this.rest);
          let mesh = this.meshLive;
-@@ -435,11 +737,926 @@
+@@ -435,11 +737,938 @@
              this.letterMoves[s].add(live, weight, 4, 3);
              this.meshMoves[s].add(mesh, weight, 6, 6);
          }
@@ -4264,8 +4320,9 @@ diff -ru a/parts/stage.as b/parts/stage.as
 +        u[BITE + 2] = this.weights[6];
 +        u[BITE + 3] = this.weights[7];
 +        this.sort();
-+    }
-+
+     }
+ 
+-    pass(target: GPUTextureView?, load: LoadOp, depth: bool): GPURenderPass {
 +
 +    /** SPEED: whether she is all herself, with no weather in her and none about to be. */
 +    whole(): bool {
@@ -4382,7 +4439,10 @@ diff -ru a/parts/stage.as b/parts/stage.as
 +            if (top) g -= 2;
 +            live[o + 2] += f[i + 4];
 +            let away = Mathf.abs(x - u[c] - (eye == 1 ? <f32>0.0059 : -0.0059)) / 0.0493, near = Mathf.min(1, Mathf.max(0, (away - 0.80) / 0.24));
-+            near = Mathf.max(near * near * (3 - 2 * near), this.ease01((this.weights[16 + eye] - 0.8) / 0.2));   // shut, all of each is there: the finer lines stop below them
++            // KIN18: towards a corner each letter is asked by itself, and past the last lash all of them are there: with the line taken away whole a black wedge stood at either corner.
++            let shut_ = this.ease01((this.weights[16 + eye] - 0.8) / 0.2), corner = Mathf.max(this.ease01((away - 0.70) / 0.16), shut_), past = this.ease01((away - 1.00 + 0.07 * shut_) / 0.05);
++            near = Mathf.max(near * near * (3 - 2 * near), shut_);
++            if ((x - u[c]) * (eye == 1 ? <f32>1 : -1) < 0) near = Mathf.max(near, this.ease01((away - 0.74) / 0.16));   // KIN18: by her nose the finer lines are too steep to read sooner than that, and end there: her skin takes over from them   // shut, all of each is there: the finer lines stop below them
 +            let leaf = Mathf.max(0.0012 + (lines - 0.0012) * (0.1 + 0.9 * Mathf.min(1, Mathf.max(0.68, f[i + 2] / 0.0255))) + Mathf.max(high - y, 0) * 0.45 + 0.0036, 0.0050);
 +            leaf += 0.0026 * this.ease01((lines - 0.0160) / 0.0026);   // with all of them out, the top one is as tall as this line
 +            leaf += 0.014 * Mathf.max(0, Mathf.sin(u[HEAD + 1]));   // as she looks down it hangs over them, and gives way sooner
@@ -4393,7 +4453,7 @@ diff -ru a/parts/stage.as b/parts/stage.as
 +                live[o + 1] += to - off; off = to + 0.0007;
 +            }
 +            // It goes a little after the finer writing has reached it, never before.
-+            seen[i / 5 * 2] = Mathf.min(1, Mathf.max(0, (off - leaf) / 0.0034 + 0.68)); seen[i / 5 * 2 + 1] = 1 - near;
++            seen[i / 5 * 2] = Mathf.min(1, Mathf.max(past, (off - leaf) / 0.0034 + 0.68)); seen[i / 5 * 2 + 1] = 1 - corner;
 +        }
 +        // FINAL10: and all of it goes at once, over the eye: a letter at a time it was a word or two hanging over the lid.
 +        for (let i = 0; i < f.length;) {
@@ -4775,7 +4835,7 @@ diff -ru a/parts/stage.as b/parts/stage.as
 +        for (let r = 1; r < 2 * n; r++) {
 +            let own = r < n, o = (own ? at.dataStart + <usize>(r * CROWN_AT) * 4 : told.dataStart + <usize>((r - n) * CROWN_AT) * 4), end = o + <usize>(CROWN_AT - 1) * 4;
 +            if (!own) { let any: f32 = 0; for (let p = o; p <= end; p += 4) any += load<f32>(p); if (any == 0) continue; }
-+            for (let pass = 0; pass < (own ? min(20, 2 + 2 * r) : 3); pass++) {
++            for (let pass = 0; pass < (own ? min(20, 2 + 2 * r) : 1); pass++) {
 +                let first = load<f32>(o), was = load<f32>(end), now = first;
 +                for (let p = o; p < end; p += 4) { let next = load<f32>(p, 4); store<f32>(p, (was + now * 2 + next) * 0.25); was = now; now = next; }
 +                store<f32>(end, (was + now * 2 + first) * 0.25);
@@ -4837,16 +4897,25 @@ diff -ru a/parts/stage.as b/parts/stage.as
 +            u = Mathf.min(1, Mathf.max(0, u));
 +            let qy = b[o + 1] + (b[o + 5] - b[o + 1]) * k, qz = b[o + 2] + (b[o + 6] - b[o + 2]) * k, w = b[o + 3] + (b[o + 7] - b[o + 3]) * k;
 +            // As in browAt and browEnds in letters.wgsl, a tenth sooner at the tail, as each place asks its two neighbours as well, and the edge it has in glyphs.wgsl.
-+            w = w * (1 + 0.05 * ramp_(0.50, 0.85, u)) * (0.84 + 0.16 * ramp_(0, 0.16, u)) * (<f32>2.18 - ramp_(0.60, 0.74, u) - ramp_(0.80, 0.94, u) - 0.5 * ramp_(0.08, 0, u)) + 0.0014 + 0.0018 + BROW_CLEAR;
++            w = w * (1 + 0.05 * ramp_(0.50, 0.85, u)) * (0.84 + 0.16 * ramp_(0, 0.16, u)) * (<f32>2.18 - ramp_(0.68, 0.80, u) - ramp_(0.88, 0.99, u) - 0.5 * ramp_(0.08, 0, u)) + 0.0014 + 0.0018 + BROW_CLEAR;
 +            w *= steep;
 +            let off = ((y - qy) * (1 - ly * ly) - (z - qz) * lz * ly) * up;
-+            need[c] = Mathf.min(3, Mathf.max(need[c], (w - off) / line));
++            // KIN18: counted off along the lines as they lie there, one after the other: a lifted brow presses the first of them together, and told by that one space the line went up twice as far as it had to.
++            let left = w - off, far_: f32 = 0;
++            if (left <= 0) far_ = left / line;
++            else for (let r = 0; r < 4; r++) {
++                let p = r * CROWN_AT * 6 + c * 6, q = p + CROWN_AT * 6, one = Mathf.max(((grid[q + 1] - grid[p + 1]) * (1 - ly * ly) - (grid[q] - grid[p]) * lx * ly - (grid[q + 2] - grid[p + 2]) * lz * ly) * up, 0.0015);
++                if (left <= one) { far_ += left / one; break; }
++                far_ += 1; left -= one;
++            }
++            need[c] = Mathf.min(3, Mathf.max(need[c], far_));
 +        }
 +        for (let c = 0; c < CROWN_AT; c++) {
-+            let own = need[c], most = Mathf.max(own, 0.5 * own + 0.5 * Mathf.max(need[(c + CROWN_AT - 1) % CROWN_AT], need[(c + 1) % CROWN_AT]));   // FINAL13: half as much, or a dark hook was left beyond a brow
++            let own = need[c], soon: f32 = 0.5 * ramp_(0.140, 0.115, Mathf.abs(grid[c * 6])), most = Mathf.max(own, (1 - soon) * own + soon * Mathf.max(need[(c + CROWN_AT - 1) % CROWN_AT], need[(c + 1) % CROWN_AT]));   // FINAL13: half as much, or a dark hook was left beyond a brow
 +            push[c] = most;
 +        }
-+        for (let pass = 0; pass < 3; pass++) { let first = push[0], was = push[CROWN_AT - 1]; for (let c = 0; c < CROWN_AT; c++) { let now = push[c]; push[c] = (was + now * 2 + (c + 1 < CROWN_AT ? push[c + 1] : first)) * 0.25; was = now; } }
++        // KIN18: once, and once more in `crowned`: evened out over more places the line stayed up far beyond her tail, and turned to the side that was an empty groove.
++        for (let pass = 0; pass < 1; pass++) { let first = push[0], was = push[CROWN_AT - 1]; for (let c = 0; c < CROWN_AT; c++) { let now = push[c]; push[c] = (was + now * 2 + (c + 1 < CROWN_AT ? push[c + 1] : first)) * 0.25; was = now; } }
 +    }
 +    /** NOSE: seen from above or below, the lines down her nose run together where it turns away from us and part where it
 +        turns to us. What her turning does to them, and only that, is evened out from line to line, so that from in front almost
@@ -5127,15 +5196,14 @@ diff -ru a/parts/stage.as b/parts/stage.as
 +        }
 +        this.drawn = tally[4095];
 +        if (this.drawn > 0) this.glyphBuffer!.update(0, order.buffer, <u32>(this.drawn * 8));
-     }
- 
--    pass(target: GPUTextureView?, load: LoadOp, depth: bool): GPURenderPass {
++    }
++
 +    /** SPEED: what a pass draws to is told once, when the targets are made, so that a frame leaves nothing to clear up. */
 +    aim(target: GPUTextureView?, load: LoadOp, depth: bool): GPUPassDesc {
          let color = new GPUColorAttachment();
          color.view = target;
          color.loadOp = load;
-@@ -452,7 +1669,7 @@
+@@ -452,7 +1681,7 @@
              desc.depthLoadOp = LoadOp.clear;
              desc.depthClearValue = 1;
          }
@@ -5144,7 +5212,7 @@ diff -ru a/parts/stage.as b/parts/stage.as
      }
  
      override draw(renderer: Renderer): void {
-@@ -463,20 +1680,21 @@
+@@ -463,20 +1692,21 @@
          // Past four it slows down instead, or a struggling device would sink.
          let steps = max(1, min(4, <i32>Mathf.ceil(this.due * 24 - 0.01)));
          let step = Mathf.min(this.due / <f32>steps, 1.0 / 24.0);
@@ -5174,7 +5242,7 @@ diff -ru a/parts/stage.as b/parts/stage.as
              sim.setPipeline(this.simPipe!);
              sim.setBindGroup(0, this.simGroups[from]);
              sim.draw(3);
-@@ -485,17 +1703,32 @@
+@@ -485,17 +1715,32 @@
              this.fresh = false;
          }
  
@@ -5213,7 +5281,7 @@ diff -ru a/parts/stage.as b/parts/stage.as
          }
          if (u[BOLT + 3] > 0.01) {
              scene.setPipeline(this.boltPipe!);
-@@ -503,26 +1736,34 @@
+@@ -503,26 +1748,34 @@
              scene.draw(432, 6);
          }
          scene.setPipeline(this.glyphPipe!);
